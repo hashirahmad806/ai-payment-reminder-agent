@@ -1,50 +1,80 @@
 # AI Payment Reminder Agent
 
-Python backend project for an AI-assisted payment reminder system built around Excel customer/payment ingestion, data validation, database persistence, scheduling, and WhatsApp notifications.
+An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
-## Project Structure
+> **Current Status:** The Excel ingestion and data validation pipeline (`app/data/`) is implemented and runnable. The remaining backend layers (`database`, `services`, `agent`, `scheduler`, `whatsapp`, and `FastAPI` API) are scaffolded for upcoming implementation.
 
-```text
-ai-payment-reminder-agent/
-├── app/
-│   ├── agent/                  # AI agent, LLM, prompts, tools, executor (scaffold)
-│   ├── config/                 # Configuration & settings (scaffold)
-│   ├── data/                   # Excel ingestion and validation (implemented)
-│   │   ├── data_validator.py   # Customer & payment DataFrame validation checks
-│   │   ├── excel_reader.py     # Excel workbook loader for Customers & Payments sheets
-│   │   ├── importer.py         # Data importer (scaffold)
-│   │   ├── sample_customers.xlsx # Sample dataset (20 customers, 20 payments)
-│   │   └── test_validation.py  # Validation runner script
-│   ├── database/               # Connection, ORM models, repositories (scaffold)
-│   ├── integrations/
-│   │   └── whatsapp/           # WhatsApp client & message templates (scaffold)
-│   ├── scheduler/              # APScheduler configuration & jobs (scaffold)
-│   ├── schemas/                # Pydantic schemas (scaffold)
-│   ├── services/               # Approval, message, payment, reminder services (scaffold)
-│   ├── tools/                  # Domain tool wrappers (scaffold)
-│   ├── utils/                  # Date & logging helpers (scaffold)
-│   └── main.py                 # Application entry point (scaffold)
-├── data/                       # Runtime data directory
-├── docs/                       # Architecture, database, roadmap & workflow docs
-├── tests/                      # Automated test suite
-├── .env.example                # Environment variable template
-├── .gitignore
-├── LICENSE
-└── requirements.txt
+---
+
+## Project Workflow
+
+```mermaid
+flowchart LR
+    A["1. Excel Input (sample_customers.xlsx)"] --> B["2. Read Sheets (excel_reader.py)"]
+    B --> C["3. Validate Data (data_validator.py)"]
+    C --> D["4. Import to DB (importer.py & database)"]
+    D --> E["5. Schedule Checks (scheduler)"]
+    E --> F["6. AI Agent & Approval (agent & services)"]
+    F --> G["7. WhatsApp Delivery (integrations/whatsapp)"]
 ```
 
-## Dependencies
+### Step-by-Step Flow
 
-Core libraries declared in `requirements.txt`:
+1. **Excel Input (`app/data/sample_customers.xlsx`)** — Customer contact details and payment/invoice records are maintained in a two-sheet Excel workbook (`Customers` and `Payments`).
+2. **Read Workbook (`app/data/excel_reader.py`)** — `load_excel_data()` verifies the workbook exists and is non-empty, then loads both sheets into `pandas` DataFrames while keeping `phone` values as strings.
+3. **Validate Data (`app/data/data_validator.py`)** — `validate_all()` checks for missing fields, duplicate IDs, malformed Pakistani phone numbers, invalid emails, non-positive amounts, invalid due dates, unrecognized payment statuses, and orphan `customer_id` references.
+4. **Import & Persistence (`app/data/importer.py`, `app/database/`)** *(Planned)* — Clean validated records are synced into the relational database via SQLAlchemy models and repositories.
+5. **Scheduled Monitoring (`app/scheduler/`)** *(Planned)* — APScheduler jobs periodically scan pending and overdue invoices to decide which customers need a reminder.
+6. **AI Agent & Approval (`app/agent/`, `app/tools/`, `app/services/`)** *(Planned)* — LangChain tools inspect customer/payment history, generate context-aware reminder messages, and pass them through `approval_service.py` before sending.
+7. **WhatsApp Delivery & Reporting (`app/integrations/whatsapp/`, `app/tools/report_tools.py`)** *(Planned)* — Approved reminders are dispatched through the WhatsApp client using message templates, and delivery outcomes are logged.
 
-- **AI Agent:** `langchain`, `langchain-core`, `langchain-community`, `langchain-openai`
-- **Excel Processing:** `pandas`, `openpyxl`
-- **Database & API:** `sqlalchemy`, `fastapi`, `uvicorn[standard]`
-- **HTTP & Messaging:** `requests`, `httpx`
-- **Scheduling & Validation:** `apscheduler`, `pydantic`, `email-validator`
-- **Utilities & Testing:** `python-dotenv`, `loguru`, `pytest`, `pytest-asyncio`
+---
 
-## Setup
+## Module Overview
+
+| Module | Responsibility | Status |
+| :--- | :--- | :--- |
+| `app/data/` | Excel loading, sample workbook, and DataFrame validation | Implemented (`excel_reader.py`, `data_validator.py`, `test_validation.py`) |
+| `app/schemas/` | Pydantic data validation schemas | Scaffold |
+| `app/database/` | SQLAlchemy engine, ORM models, and repositories | Scaffold |
+| `app/services/` | Payment, reminder, message, and approval business logic | Scaffold |
+| `app/agent/` | LangChain LLM setup, prompts, agent, tools, and executor | Scaffold |
+| `app/tools/` | Agent-callable customer, payment, reminder, and report tools | Scaffold |
+| `app/integrations/whatsapp/` | WhatsApp API client and message templates | Scaffold |
+| `app/scheduler/` | APScheduler setup and recurring reminder jobs | Scaffold |
+| `app/config/` & `app/utils/` | Environment settings, date helpers, and logging config | Scaffold |
+| `app/main.py` | FastAPI application entry point | Scaffold |
+| `tests/` | Automated unit and integration tests | Scaffold |
+
+---
+
+## Data Validation Details (`app/data/`)
+
+### Expected Workbook Schema
+
+- **`Customers` sheet:** `customer_id`, `full_name`, `phone`, `email`
+- **`Payments` sheet:** `payment_id`, `customer_id`, `invoice_number`, `amount`, `currency`, `due_date`, `status` (`pending`, `paid`, `overdue`), `paid_date`
+
+### Validation Checks Run by `validate_all()`
+
+| Check Key | Function | What It Detects |
+| :--- | :--- | :--- |
+| `missing_customer_values` | `check_missing_values()` | Null counts per column in `Customers` |
+| `missing_payment_values` | `check_missing_values()` | Null counts per column in `Payments` |
+| `duplicate_customer_ids` | `check_duplicate_ids()` | Duplicate non-null `customer_id` rows |
+| `duplicate_payment_ids` | `check_duplicate_ids()` | Duplicate non-null `payment_id` rows |
+| `invalid_phones` | `validate_phone_numbers()` | Phone numbers not matching `(?:\+92\|92\|0)3\d{9}` |
+| `invalid_emails` | `validate_emails()` | Non-null email addresses failing format check |
+| `invalid_amounts` | `validate_payment_amounts()` | Missing, non-numeric, or `<= 0` payment amounts |
+| `invalid_dates` | `validate_payment_dates()` | Missing or unparseable `due_date` values |
+| `invalid_statuses` | `validate_payment_status()` | Statuses outside `pending`, `paid`, `overdue` |
+| `unknown_customers` | `validate_customer_references()` | Payments referencing a `customer_id` absent from `Customers` |
+
+---
+
+## Quick Start
+
+### 1. Create Virtual Environment & Install Dependencies
 
 ```powershell
 python -m venv .venv
@@ -52,44 +82,60 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-## Excel Data Ingestion & Validation (`app/data`)
-
-### Sample Workbook (`app/data/sample_customers.xlsx`)
-
-Contains two sheets with 20 linked records each:
-
-- **`Customers`:** `customer_id`, `full_name`, `phone`, `email`
-- **`Payments`:** `payment_id`, `customer_id`, `invoice_number`, `amount`, `currency`, `due_date`, `status` (`pending`, `paid`, `overdue`), `paid_date`
-
-### Loader (`app/data/excel_reader.py`)
-
-`load_excel_data(file_path=DEFAULT_WORKBOOK_PATH)` verifies that the workbook exists and is non-empty, loads the `Customers` sheet (preserving `phone` as string dtype), and loads the `Payments` sheet.
-
-### Validator (`app/data/data_validator.py`)
-
-Provides modular validation helpers and a combined `validate_all(customers_df, payments_df)` report:
-
-- `check_missing_values(df)` — returns null counts per column
-- `check_duplicate_ids(df, column)` — returns rows with duplicate non-null IDs
-- `validate_phone_numbers(df)` — checks Pakistani mobile numbers matching `(?:\+92|92|0)3\d{9}` after stripping spaces, hyphens, and trailing `.0`
-- `validate_emails(df)` — flags non-null, malformed email strings
-- `validate_payment_amounts(df)` — flags missing, non-numeric, or non-positive amounts
-- `validate_payment_dates(df)` — flags missing or unparseable `due_date` values
-- `validate_payment_status(df)` — allows `pending`, `paid`, and `overdue` (case-insensitive)
-- `validate_customer_references(customers_df, payments_df)` — detects payments referencing unknown `customer_id` values
-
-### Running the Data Checks
-
-Preview the sample Excel sheets:
+### 2. Preview Sample Excel Data
 
 ```powershell
 .venv\Scripts\python.exe app\data\excel_reader.py
 ```
 
-Run the full validation report (works both directly and as a module):
+### 3. Run Data Validation Checks
 
 ```powershell
+# Run directly
 .venv\Scripts\python.exe app\data\test_validation.py
-# or
+
+# Or run as a Python module
 .venv\Scripts\python.exe -m app.data.test_validation
+```
+
+---
+
+## Tech Stack
+
+- **AI & Orchestration:** `langchain`, `langchain-core`, `langchain-community`, `langchain-openai`
+- **Data Processing:** `pandas`, `openpyxl`
+- **API & Persistence:** `fastapi`, `uvicorn[standard]`, `sqlalchemy`, `pydantic`, `email-validator`
+- **Scheduling & Messaging:** `apscheduler`, `requests`, `httpx`
+- **Configuration, Logging & Testing:** `python-dotenv`, `loguru`, `pytest`, `pytest-asyncio`
+
+---
+
+## Repository Layout
+
+```text
+ai-payment-reminder-agent/
+├── app/
+│   ├── agent/
+│   ├── config/
+│   ├── data/
+│   │   ├── data_validator.py
+│   │   ├── excel_reader.py
+│   │   ├── importer.py
+│   │   ├── sample_customers.xlsx
+│   │   └── test_validation.py
+│   ├── database/
+│   ├── integrations/whatsapp/
+│   ├── scheduler/
+│   ├── schemas/
+│   ├── services/
+│   ├── tools/
+│   ├── utils/
+│   └── main.py
+├── data/
+├── docs/
+├── tests/
+├── .env.example
+├── .gitignore
+├── LICENSE
+└── requirements.txt
 ```
