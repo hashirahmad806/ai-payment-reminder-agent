@@ -1,0 +1,43 @@
+
+# =================================
+# AI PAYMENT REMINDER AGENT
+# Python Backend Dependencies
+# =================================
+
+# LangChain - AI Agent Framework
+langchain
+langchain-core
+langchain-community
+langchain-openai
+
+# Excel Processing
+pandas
+openpyxl
+
+# Database
+sqlalchemy
+
+# Backend API (Future React Integration)
+fastapi
+uvicorn[standard]
+
+# WhatsApp API / HTTP Requests
+requests
+httpx
+
+# Environment Variables
+python-dotenv
+
+# Scheduling and Automation
+apscheduler
+
+# Data Validation
+pydantic
+email-validator
+
+# Logging and Utilities
+loguru
+
+# Testing
+pytest
+pytest-asyncio
