@@ -9,14 +9,39 @@ An automated payment reminder backend that ingests customer and invoice records 
 ## Project Workflow
 
 ```mermaid
-flowchart LR
-    A["1. Excel Input (sample_customers.xlsx)"] --> B["2. Read Sheets (excel_reader.py)"]
-    B --> C["3. Validate Data (data_validator.py)"]
-    C --> D["4. Import to DB (importer.py & database)"]
-    D --> E["5. Schedule Checks (scheduler)"]
-    E --> F["6. AI Agent & Approval (agent & services)"]
-    F --> G["7. WhatsApp Delivery (integrations/whatsapp)"]
+stateDiagram-v2
+    [*] --> Data_Pipeline : Workbook provided
+
+    state Data_Pipeline {
+        [*] --> Read_Excel
+        Read_Excel --> Check_Customers : Customers and Payments loaded
+        Check_Customers --> Check_Payments : Customers valid
+        Check_Customers --> Flag_Customer_Issues : Invalid phone, email, or ID
+        Flag_Customer_Issues --> Check_Payments : Issues logged
+        Check_Payments --> Data_Ready : Payments and links valid
+        Check_Payments --> Flag_Payment_Issues : Bad amount, date, or status
+        Flag_Payment_Issues --> Data_Ready : Issues reported
+    }
+
+    Data_Pipeline --> Sync_Database : Validated records imported
+    Sync_Database --> Reminder_Agent_Flow : Scheduler triggers check
+
+    state Reminder_Agent_Flow {
+        [*] --> Scan_Due_Invoices
+        Scan_Due_Invoices --> Draft_AI_Reminder : Pending or overdue found
+        Scan_Due_Invoices --> No_Action_Needed : All invoices paid
+        Draft_AI_Reminder --> Check_Approval : Message generated
+        Check_Approval --> Send_WhatsApp : Approved
+        Check_Approval --> Hold_Reminder : Rejected or held
+        Send_WhatsApp --> Record_Log : Delivery tracked
+        Hold_Reminder --> Record_Log : Decision logged
+        No_Action_Needed --> Record_Log : Cycle logged
+    }
+
+    Reminder_Agent_Flow --> [*] : Reminder cycle complete
 ```
+
+> **Diagram Scope:** `Data_Pipeline` (`app/data/`) is implemented and runnable today. `Sync_Database` and `Reminder_Agent_Flow` represent the planned workflow across the scaffolded modules.
 
 ### Step-by-Step Flow
 
