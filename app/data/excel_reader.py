@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-DEFAULT_WORKBOOK_PATH = Path(__file__).with_name("sample_customers.xlsx")
+DEFAULT_WORKBOOK_PATH = Path(__file__).resolve().parents[2] / "data" / "sample_customers.xlsx"
 
 
 def load_excel_data(

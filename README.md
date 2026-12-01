@@ -2,7 +2,7 @@
 
 An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
-> **Current Status:** The Excel ingestion and data validation pipeline (`app/data/`) is implemented and runnable. The remaining backend layers (`database`, `services`, `agent`, `scheduler`, `whatsapp`, and `FastAPI` API) are scaffolded for upcoming implementation.
+> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite database connection/ORM models (`app/database/`), and the Excel-to-SQLite import pipeline are implemented and runnable. Repositories, services, the AI agent, scheduling, WhatsApp integration, and the FastAPI layer remain scaffolded for upcoming implementation.
 
 ---
 
@@ -41,14 +41,14 @@ stateDiagram-v2
     Reminder_Agent_Flow --> [*] : Reminder cycle complete
 ```
 
-> **Diagram Scope:** `Data_Pipeline` (`app/data/`) is implemented and runnable today. `Sync_Database` and `Reminder_Agent_Flow` represent the planned workflow across the scaffolded modules.
+> **Diagram Scope:** `Data_Pipeline` and `Sync_Database` (`app/data/`, `app/database/connection.py`, `app/database/models.py`) are implemented and runnable today. `Reminder_Agent_Flow` represents the planned workflow across the remaining scaffolded modules.
 
 ### Step-by-Step Flow
 
-1. **Excel Input (`app/data/sample_customers.xlsx`)** — Customer contact details and payment/invoice records are maintained in a two-sheet Excel workbook (`Customers` and `Payments`).
+1. **Excel Input (`data/sample_customers.xlsx`)** — Customer contact details and payment/invoice records are maintained in a two-sheet Excel workbook (`Customers` and `Payments`).
 2. **Read Workbook (`app/data/excel_reader.py`)** — `load_excel_data()` verifies the workbook exists and is non-empty, then loads both sheets into `pandas` DataFrames while keeping `phone` values as strings.
 3. **Validate Data (`app/data/data_validator.py`)** — `validate_all()` checks for missing fields, duplicate IDs, malformed Pakistani phone numbers, invalid emails, non-positive amounts, invalid due dates, unrecognized payment statuses, and orphan `customer_id` references.
-4. **Import & Persistence (`app/data/importer.py`, `app/database/`)** *(Planned)* — Clean validated records are synced into the relational database via SQLAlchemy models and repositories.
+4. **Import & Persistence (`app/data/importer.py`, `app/database/`)** — `create_tables.py` initializes SQLite tables (`customers`, `payments`, `reminders`), and `import_excel_data()` imports new records while skipping existing IDs. *(Repository classes are scaffolded.)*
 5. **Scheduled Monitoring (`app/scheduler/`)** *(Planned)* — APScheduler jobs periodically scan pending and overdue invoices to decide which customers need a reminder.
 6. **AI Agent & Approval (`app/agent/`, `app/tools/`, `app/services/`)** *(Planned)* — LangChain tools inspect customer/payment history, generate context-aware reminder messages, and pass them through `approval_service.py` before sending.
 7. **WhatsApp Delivery & Reporting (`app/integrations/whatsapp/`, `app/tools/report_tools.py`)** *(Planned)* — Approved reminders are dispatched through the WhatsApp client using message templates, and delivery outcomes are logged.
@@ -59,9 +59,9 @@ stateDiagram-v2
 
 | Module | Responsibility | Status |
 | :--- | :--- | :--- |
-| `app/data/` | Excel loading, sample workbook, and DataFrame validation | Implemented (`excel_reader.py`, `data_validator.py`, `test_validation.py`) |
+| `app/data/` | Excel loading, DataFrame validation, and SQLite import | Implemented (`excel_reader.py`, `data_validator.py`, `importer.py`, `test_validation.py`) |
 | `app/schemas/` | Pydantic data validation schemas | Scaffold |
-| `app/database/` | SQLAlchemy engine, ORM models, and repositories | Scaffold |
+| `app/database/` | SQLAlchemy engine, ORM models, and repositories | Implemented (`connection.py`, `models.py`); Scaffold (repositories) |
 | `app/services/` | Payment, reminder, message, and approval business logic | Scaffold |
 | `app/agent/` | LangChain LLM setup, prompts, agent, tools, and executor | Scaffold |
 | `app/tools/` | Agent-callable customer, payment, reminder, and report tools | Scaffold |
@@ -123,6 +123,21 @@ pip install -r requirements.txt
 .venv\Scripts\python.exe -m app.data.test_validation
 ```
 
+### 4. Initialize & Verify SQLite Database
+
+```powershell
+.venv\Scripts\python.exe data\test_connection.py
+.venv\Scripts\python.exe create_tables.py
+.venv\Scripts\python.exe check_tables.py
+```
+
+### 5. Import Excel Data & Verify Row Counts
+
+```powershell
+.venv\Scripts\python.exe app\data\importer.py
+.venv\Scripts\python.exe verify_import.py
+```
+
 ---
 
 ## Tech Stack
@@ -146,9 +161,10 @@ ai-payment-reminder-agent/
 │   │   ├── data_validator.py
 │   │   ├── excel_reader.py
 │   │   ├── importer.py
-│   │   ├── sample_customers.xlsx
 │   │   └── test_validation.py
 │   ├── database/
+│   │   ├── connection.py
+│   │   └── models.py
 │   ├── integrations/whatsapp/
 │   ├── scheduler/
 │   ├── schemas/
@@ -157,10 +173,15 @@ ai-payment-reminder-agent/
 │   ├── utils/
 │   └── main.py
 ├── data/
+│   ├── sample_customers.xlsx
+│   └── test_connection.py
 ├── docs/
 ├── tests/
 ├── .env.example
 ├── .gitignore
+├── check_tables.py
+├── create_tables.py
 ├── LICENSE
-└── requirements.txt
+├── requirements.txt
+└── verify_import.py
 ```
