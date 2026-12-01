@@ -69,6 +69,12 @@ def run_agent_instruction(
     return extract_final_reply(result)
 
 
+def _is_parse_failure(error: Exception) -> bool:
+    """Return True when the provider fails to parse a generated tool call or reply."""
+    lowered = str(error).lower()
+    return "parsing failed" in lowered or "tool_use_failed" in lowered
+
+
 def stream_agent_instruction(
     instruction: str,
     agent: Any = None,
@@ -106,54 +112,72 @@ def stream_agent_instruction(
 
     spinner.start("Thinking...")
     try:
-        for mode, data in compiled_agent.stream({"messages": messages}, **stream_kwargs):
-            if mode == "messages":
-                chunk, meta = data
-                if meta.get("langgraph_node") != "model":
-                    continue
+        for attempt in range(2):
+            try:
+                for mode, data in compiled_agent.stream({"messages": messages}, **stream_kwargs):
+                    if mode == "messages":
+                        chunk, meta = data
+                        if meta.get("langgraph_node") != "model":
+                            continue
 
-                for tc in getattr(chunk, "tool_call_chunks", None) or []:
-                    tool_name = tc.get("name")
-                    if tool_name:
-                        tool_id = tc.get("id") or tool_name
-                        tool_starts.setdefault(tool_id, time.perf_counter())
-                        spinner.update(f"Running {tool_name}...")
+                        for tc in getattr(chunk, "tool_call_chunks", None) or []:
+                            tool_name = tc.get("name")
+                            if tool_name:
+                                tool_id = tc.get("id") or tool_name
+                                tool_starts.setdefault(tool_id, time.perf_counter())
+                                spinner.update(f"Running {tool_name}...")
 
-                text_piece = _content_to_text(getattr(chunk, "content", ""))
-                if text_piece:
-                    if not header_printed:
-                        spinner.stop()
-                        out.write(f"\n{theme.green(theme.bold('Agent'))} {theme.dim('▸')} ")
-                        out.flush()
-                        header_printed = True
-                    renderer.write(text_piece)
-                    collected_parts.append(text_piece)
-
-            elif mode == "updates" and isinstance(data, dict):
-                for node_name, payload in data.items():
-                    if not isinstance(payload, dict):
-                        continue
-                    node_msgs = payload.get("messages", [])
-                    new_messages.extend(node_msgs)
-
-                    if node_name == "tools" and show_tool_events:
-                        spinner.stop()
-                        for msg in node_msgs:
-                            if isinstance(msg, ToolMessage):
-                                tool_name = msg.name or "tool"
-                                start_t = tool_starts.pop(
-                                    msg.tool_call_id or tool_name,
-                                    turn_start,
-                                )
-                                elapsed = time.perf_counter() - start_t
-                                tool_count += 1
+                        text_piece = _content_to_text(getattr(chunk, "content", ""))
+                        if text_piece:
+                            if not header_printed:
+                                spinner.stop()
                                 out.write(
-                                    f"\n  {theme.green('✓')} "
-                                    f"{theme.dim(f'{tool_name} ({elapsed:.2f}s)')}"
+                                    f"\n{theme.green(theme.bold('Agent'))} {theme.dim('▸')} "
                                 )
-                        out.flush()
-                        if not header_printed:
-                            spinner.start("Composing response...")
+                                out.flush()
+                                header_printed = True
+                            renderer.write(text_piece)
+                            collected_parts.append(text_piece)
+
+                    elif mode == "updates" and isinstance(data, dict):
+                        for node_name, payload in data.items():
+                            if not isinstance(payload, dict):
+                                continue
+                            node_msgs = payload.get("messages", [])
+                            new_messages.extend(node_msgs)
+
+                            if node_name == "tools" and show_tool_events:
+                                spinner.stop()
+                                for msg in node_msgs:
+                                    if isinstance(msg, ToolMessage):
+                                        tool_name = msg.name or "tool"
+                                        start_t = tool_starts.pop(
+                                            msg.tool_call_id or tool_name,
+                                            turn_start,
+                                        )
+                                        elapsed = time.perf_counter() - start_t
+                                        tool_count += 1
+                                        out.write(
+                                            f"\n  {theme.green('✓')} "
+                                            f"{theme.dim(f'{tool_name} ({elapsed:.2f}s)')}"
+                                        )
+                                out.flush()
+                                if not header_printed:
+                                    spinner.start("Composing response...")
+                break
+            except Exception as error:
+                if (
+                    attempt == 0
+                    and not header_printed
+                    and not new_messages
+                    and _is_parse_failure(error)
+                ):
+                    collected_parts.clear()
+                    tool_starts.clear()
+                    tool_count = 0
+                    spinner.update("Retrying response...")
+                    continue
+                raise
     finally:
         spinner.stop()
         renderer.flush()
@@ -223,6 +247,11 @@ def _format_cli_error(error: Exception) -> str:
         return (
             "Token rate limit reached (Groq on_demand 8,000 TPM). "
             "Wait a few seconds or type /clear to reset context, then retry."
+        )
+    if _is_parse_failure(error):
+        return (
+            "Model tool-call formatting failed. "
+            "Please state the action and reminder ID explicitly (e.g. 'Approve and send reminder #15')."
         )
     return f"Error: {text}"
 

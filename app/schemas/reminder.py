@@ -28,3 +28,5 @@ class ReminderDispatchSummary(BaseModel):
     total: int
     sent: int
     failed: int
+    errors: list[str] = Field(default_factory=list)
+    results: list[dict[str, Any]] = Field(default_factory=list)

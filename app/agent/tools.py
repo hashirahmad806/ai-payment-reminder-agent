@@ -50,14 +50,33 @@ def build_agent_tools(
             return {"error": str(exc)}
 
     @tool
-    def classify_due_payments_tool(upcoming_days: int = 3) -> dict[str, Any]:
-        """Identify unpaid payments needing reminders ('overdue', 'due_today', 'upcoming')."""
+    def classify_due_payments_tool(
+        reminder_type: str = "all",
+        upcoming_days: int = 3,
+    ) -> dict[str, Any]:
+        """Classify unpaid payments ('all', 'overdue', 'due_today', or 'upcoming')."""
         try:
+            normalized_type = reminder_type.strip().lower() if reminder_type else "all"
+            if normalized_type not in {"all", "overdue", "due_today", "upcoming"}:
+                return {
+                    "error": (
+                        f"Invalid reminder_type {reminder_type!r}. "
+                        "Expected 'all', 'overdue', 'due_today', or 'upcoming'."
+                    )
+                }
             items = get_payments_needing_reminders(
                 upcoming_days=upcoming_days,
                 session_factory=session_factory,
             )
-            return {"count": len(items), "eligible_payments": items}
+            if normalized_type != "all":
+                items = [
+                    item for item in items if item["reminder_type"] == normalized_type
+                ]
+            return {
+                "reminder_type": normalized_type,
+                "count": len(items),
+                "eligible_payments": items,
+            }
         except ValueError as exc:
             return {"error": str(exc)}
 
@@ -67,6 +86,7 @@ def build_agent_tools(
         try:
             return create_reminder_records(
                 upcoming_days=upcoming_days,
+                verbose=False,
                 session_factory=session_factory,
             )
         except Exception as exc:
@@ -112,8 +132,12 @@ def build_agent_tools(
         reminder_id: int,
         decision: str,
         reviewer_confirmed: bool = False,
+        allow_retry_failed: bool = False,
     ) -> dict[str, Any]:
-        """Record an explicit human decision ('approved' or 'rejected') for a pending reminder."""
+        """Record an explicit human decision ('approved' or 'rejected') for a pending reminder.
+
+        Set allow_retry_failed=True only when the user explicitly confirms retrying a failed reminder.
+        """
         if not reviewer_confirmed:
             return {
                 "error": (
@@ -125,6 +149,7 @@ def build_agent_tools(
             return set_reminder_approval_status(
                 reminder_id=reminder_id,
                 decision=decision,
+                allow_retry_failed=allow_retry_failed,
                 session_factory=session_factory,
             )
         except ValueError as exc:
@@ -133,15 +158,18 @@ def build_agent_tools(
     @tool
     def send_approved_reminders_tool(
         dry_run: bool = True,
+        reminder_id: int | None = None,
         template_name: str | None = None,
         language_code: str = "en_US",
     ) -> dict[str, Any]:
-        """Dispatch ONLY reminders with status='approved' via WhatsApp (dry_run=True by default)."""
+        """Dispatch approved reminders via WhatsApp. Set reminder_id to target only one approved reminder."""
         try:
             summary = send_approved_reminders(
                 dry_run=dry_run,
                 template_name=template_name,
                 language_code=language_code,
+                reminder_id=reminder_id,
+                verbose=False,
                 client=whatsapp_client,
                 session_factory=session_factory,
             )
@@ -150,6 +178,8 @@ def build_agent_tools(
                 "total": summary.total,
                 "sent": summary.sent,
                 "failed": summary.failed,
+                "errors": summary.errors,
+                "results": summary.results,
             }
         except Exception as exc:
             return {"error": str(exc)}

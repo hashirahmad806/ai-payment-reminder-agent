@@ -59,6 +59,7 @@ def get_payments_needing_reminders(
 def create_reminder_records(
     today_date: date | None = None,
     upcoming_days: int = 3,
+    verbose: bool = True,
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> dict[str, int]:
     """Create pending reminder rows for eligible unpaid payments without duplicating."""
@@ -101,19 +102,22 @@ def create_reminder_records(
                 new_count += 1
 
             session.commit()
-            print("Reminder records processed successfully!")
-            print("New reminders:", new_count)
-            print("Skipped duplicates:", skipped_count)
+            if verbose:
+                print("Reminder records processed successfully!")
+                print("New reminders:", new_count)
+                print("Skipped duplicates:", skipped_count)
             return {"new_reminders": new_count, "skipped_duplicates": skipped_count}
         except Exception as error:
             session.rollback()
-            print("Error:", error)
+            if verbose:
+                print("Error:", error)
             raise
 
 
 def set_reminder_approval_status(
     reminder_id: int,
     decision: str,
+    allow_retry_failed: bool = False,
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> dict[str, Any]:
     """Record an explicit human approval or rejection for a pending reminder."""
@@ -126,7 +130,8 @@ def set_reminder_approval_status(
         if reminder is None:
             raise ValueError(f"Reminder ID {reminder_id} was not found.")
 
-        if reminder.status != "pending":
+        allowed_source_statuses = {"pending", "failed"} if allow_retry_failed else {"pending"}
+        if reminder.status not in allowed_source_statuses:
             raise ValueError(
                 f"Reminder ID {reminder_id} cannot be changed because its current status is '{reminder.status}'."
             )
