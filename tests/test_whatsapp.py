@@ -1,0 +1,253 @@
+from datetime import date
+import json
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.config.settings import WhatsAppSettings, get_whatsapp_settings
+from app.database.models import Base, Customer, Payment, Reminder
+from app.integrations.whatsapp.client import WhatsAppAPIError, WhatsAppClient
+from app.integrations.whatsapp.templates import (
+    build_template_message_payload,
+    build_text_message_payload,
+    normalize_whatsapp_phone,
+)
+from app.services.reminder_service import send_approved_reminders
+
+
+def test_get_whatsapp_settings_normalizes_version_and_masks_token(monkeypatch) -> None:
+    monkeypatch.setattr("app.config.settings.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "super-secret-token-value")
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setenv("WHATSAPP_API_VERSION", "21.0")
+
+    settings = get_whatsapp_settings(require_configured=True)
+
+    assert settings.is_configured is True
+    assert settings.api_version == "v21.0"
+    assert settings.messages_url == "https://graph.facebook.com/v21.0/123456789012345/messages"
+    assert "super-secret-token-value" not in repr(settings)
+
+
+def test_get_whatsapp_settings_raises_when_missing(monkeypatch) -> None:
+    monkeypatch.setattr("app.config.settings.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.delenv("WHATSAPP_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("WHATSAPP_PHONE_NUMBER_ID", raising=False)
+
+    with pytest.raises(ValueError, match="WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID"):
+        get_whatsapp_settings(require_configured=True)
+
+
+@pytest.mark.parametrize(
+    ("raw_phone", "expected"),
+    [
+        ("+92 300-1234567", "923001234567"),
+        ("03001234567", "923001234567"),
+        ("00923001234567", "923001234567"),
+        ("923009876543", "923009876543"),
+    ],
+)
+def test_normalize_whatsapp_phone(raw_phone: str, expected: str) -> None:
+    assert normalize_whatsapp_phone(raw_phone) == expected
+
+
+@pytest.mark.parametrize("bad_phone", ["", "   ", "abc123", "123"])
+def test_normalize_whatsapp_phone_rejects_invalid(bad_phone: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_whatsapp_phone(bad_phone)
+
+
+def test_build_text_and_template_payloads() -> None:
+    text_payload = build_text_message_payload("03001234567", "  Hello Ali!  ")
+    assert text_payload == {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": "923001234567",
+        "type": "text",
+        "text": {"preview_url": False, "body": "Hello Ali!"},
+    }
+
+    template_payload = build_template_message_payload(
+        "+92 300 9876543",
+        "payment_reminder",
+        language_code="en",
+        body_parameters=["Ahmed Raza", "PKR 24,500.00"],
+    )
+    assert template_payload == {
+        "messaging_product": "whatsapp",
+        "to": "923009876543",
+        "type": "template",
+        "template": {
+            "name": "payment_reminder",
+            "language": {"code": "en"},
+            "components": [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {"type": "text", "text": "Ahmed Raza"},
+                        {"type": "text", "text": "PKR 24,500.00"},
+                    ],
+                }
+            ],
+        },
+    }
+
+
+def test_whatsapp_client_send_text_and_template_mocked() -> None:
+    captured_requests: list[tuple[str, dict[str, str], dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(
+            (
+                str(request.url),
+                dict(request.headers),
+                json.loads(request.content.decode("utf-8")),
+            )
+        )
+        return httpx.Response(
+            200,
+            json={
+                "messaging_product": "whatsapp",
+                "messages": [{"id": "wamid.test123"}],
+            },
+        )
+
+    settings = WhatsAppSettings(
+        access_token=SecretStr("secret-test-token"),
+        phone_number_id="9988776655",
+        api_version="v22.0",
+    )
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = WhatsAppClient(settings=settings, http_client=http_client)
+
+    text_res = client.send_text_message("03001234567", "Reminder text")
+    template_res = client.send_template_message("923009876543", "hello_world")
+
+    assert text_res.success is True
+    assert text_res.message_id == "wamid.test123"
+    assert text_res.recipient == "923001234567"
+    assert template_res.message_id == "wamid.test123"
+    assert len(captured_requests) == 2
+
+    url, headers, body = captured_requests[0]
+    assert url == "https://graph.facebook.com/v22.0/9988776655/messages"
+    assert headers["authorization"] == "Bearer secret-test-token"
+    assert body["type"] == "text"
+
+
+def test_whatsapp_client_error_does_not_leak_token() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={"error": {"message": "Invalid OAuth access token."}},
+        )
+
+    settings = WhatsAppSettings(
+        access_token=SecretStr("top-secret-bearer-value"),
+        phone_number_id="9988776655",
+        api_version="v22.0",
+    )
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = WhatsAppClient(settings=settings, http_client=http_client)
+
+    with pytest.raises(WhatsAppAPIError) as exc_info:
+        client.send_text_message("923001234567", "Hello")
+
+    assert exc_info.value.status_code == 401
+    assert "Invalid OAuth access token." in str(exc_info.value)
+    assert "top-secret-bearer-value" not in str(exc_info.value)
+
+
+def _create_in_memory_session_factory():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def test_send_approved_reminders_dry_run_and_live_mocked() -> None:
+    session_factory = _create_in_memory_session_factory()
+    with session_factory() as session:
+        session.add_all(
+            [
+                Customer(customer_id="C1", full_name="Ali Khan", phone="03001234567", email=None),
+                Customer(customer_id="C2", full_name="Sara Malik", phone="923012345678", email=None),
+            ]
+        )
+        session.add_all(
+            [
+                Payment(
+                    payment_id="P1",
+                    customer_id="C1",
+                    invoice_number="INV-1",
+                    amount=15000.0,
+                    currency="PKR",
+                    due_date=date(2026, 12, 1),
+                    status="pending",
+                ),
+                Payment(
+                    payment_id="P2",
+                    customer_id="C2",
+                    invoice_number="INV-2",
+                    amount=25000.0,
+                    currency="PKR",
+                    due_date=date(2026, 11, 25),
+                    status="overdue",
+                ),
+            ]
+        )
+        session.add_all(
+            [
+                Reminder(customer_id="C1", payment_id="P1", reminder_type="due_today", status="approved"),
+                Reminder(customer_id="C2", payment_id="P2", reminder_type="overdue", status="approved"),
+                Reminder(customer_id="C2", payment_id="P2", reminder_type="upcoming", status="pending"),
+            ]
+        )
+        session.commit()
+
+    # Dry run does not mutate approved statuses
+    dry_summary = send_approved_reminders(dry_run=True, session_factory=session_factory)
+    assert dry_summary.total == 2
+    assert dry_summary.sent == 2
+    assert dry_summary.failed == 0
+
+    call_count = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return httpx.Response(200, json={"messages": [{"id": "wamid.ok1"}]})
+        return httpx.Response(400, json={"error": {"message": "Recipient not registered"}})
+
+    settings = WhatsAppSettings(
+        access_token=SecretStr("mock-token"),
+        phone_number_id="123456",
+        api_version="v22.0",
+    )
+    client = WhatsAppClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    live_summary = send_approved_reminders(
+        dry_run=False,
+        client=client,
+        session_factory=session_factory,
+    )
+    assert live_summary.total == 2
+    assert live_summary.sent == 1
+    assert live_summary.failed == 1
+
+    with session_factory() as session:
+        r1 = session.query(Reminder).filter_by(payment_id="P1").one()
+        r2 = session.query(Reminder).filter_by(payment_id="P2", reminder_type="overdue").one()
+        r3 = session.query(Reminder).filter_by(payment_id="P2", reminder_type="upcoming").one()
+
+        assert r1.status == "sent"
+        assert r1.sent_at is not None
+        assert r2.status == "failed"
+        assert r2.sent_at is None
+        assert r3.status == "pending"
