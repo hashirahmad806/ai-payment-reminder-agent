@@ -2,7 +2,7 @@
 
 An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
-> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite connection/ORM models/repositories (`app/database/`), customer/payment/reminder/report tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), Groq/OpenAI + WhatsApp configuration (`app/config/`), the streaming LangChain agent CLI (`app/agent/`), and 25 automated tests (`tests/`) are implemented and runnable. Only the APScheduler job runner and FastAPI HTTP layer remain scaffolded for upcoming implementation.
+> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite connection/ORM models (`app/database/`), customer/payment/reminder/report tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), Groq/OpenAI + WhatsApp configuration (`app/config/`), the streaming LangChain agent CLI (`app/agent/`), and 22 automated tests (`tests/`) are implemented and runnable. Only the APScheduler job runner, repository wrappers, and FastAPI layer remain scaffolded for upcoming implementation.
 
 ---
 
@@ -14,48 +14,44 @@ stateDiagram-v2
 
     state Data_Pipeline {
         [*] --> Read_Excel
-        Read_Excel --> Validate_Data : Sheets loaded
-        Validate_Data --> Data_Valid : Required checks pass
-        Validate_Data --> Validation_Failed : Invalid phone, email, amount, date, or ID
-        Validation_Failed --> [*] : Abort import and report errors
+        Read_Excel --> Check_Customers : Customers and Payments loaded
+        Check_Customers --> Check_Payments : Customers valid
+        Check_Customers --> Flag_Customer_Issues : Invalid phone, email, or ID
+        Flag_Customer_Issues --> Check_Payments : Issues logged
+        Check_Payments --> Data_Ready : Payments and links valid
+        Check_Payments --> Flag_Payment_Issues : Bad amount, date, or status
+        Flag_Payment_Issues --> Data_Ready : Issues reported
     }
 
-    Data_Pipeline --> Sync_Database : Import validated rows
-    Sync_Database --> Entry_Trigger : Records stored in SQLite
+    Data_Pipeline --> Sync_Database : Validated records imported
+    Sync_Database --> Reminder_Agent_Flow : Scheduler triggers check
 
-    state Entry_Trigger {
-        [*] --> Choose_Mode
-        Choose_Mode --> AI_Agent_CLI : Interactive stream (implemented)
-        Choose_Mode --> Scheduler_Job : Cron trigger (planned)
+    state Reminder_Agent_Flow {
+        [*] --> Scan_Due_Invoices
+        Scan_Due_Invoices --> Draft_AI_Reminder : Pending or overdue found
+        Scan_Due_Invoices --> No_Action_Needed : All invoices paid
+        Draft_AI_Reminder --> Check_Approval : Message generated
+        Check_Approval --> Send_WhatsApp : Approved
+        Check_Approval --> Hold_Reminder : Rejected or held
+        Send_WhatsApp --> Record_Log : Delivery tracked
+        Hold_Reminder --> Record_Log : Decision logged
+        No_Action_Needed --> Record_Log : Cycle logged
     }
 
-    Entry_Trigger --> Reminder_Lifecycle : Classify overdue, due_today, upcoming
-
-    state Reminder_Lifecycle {
-        [*] --> Pending_Review
-        Pending_Review --> Approved : Human approves
-        Pending_Review --> Rejected : Human rejects
-        Pending_Review --> Pending_Review : Skipped
-        Approved --> Mock_Dispatch : Dev simulation
-        Approved --> Live_WhatsApp_API : Live send
-        Mock_Dispatch --> Mock_Sent : Recorded with mock ID
-        Live_WhatsApp_API --> Sent : Accepted (wamid saved)
-        Live_WhatsApp_API --> Failed : API error (error saved)
-    }
-
-    Reminder_Lifecycle --> [*] : History and reports updated
+    Reminder_Agent_Flow --> [*] : Reminder cycle complete
 ```
 
-> **Diagram Scope:** `Data_Pipeline`, `Sync_Database`, `AI_Agent_CLI` (`app/agent/`), and `Reminder_Lifecycle` (human approval, mock sending, live Meta Cloud API sending, `wamid`/error persistence) are implemented and runnable today. `Scheduler_Job` (`app/scheduler/`) and FastAPI (`app/main.py`) remain planned scaffolds.
+> **Diagram Scope:** `Data_Pipeline`, `Sync_Database`, the LangChain AI agent (`app/agent/`), customer/payment/reminder/report tools (`app/tools/`), interactive approval, and both mock and live Meta WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`) are implemented and runnable today. Automated background scheduling (`app/scheduler/`) remains planned across the scaffolded modules.
 
 ### Step-by-Step Flow
 
 1. **Excel Input (`data/sample_customers.xlsx`)** — Customer contact details and payment/invoice records are maintained in a two-sheet Excel workbook (`Customers` and `Payments`).
-2. **Read & Validate Workbook (`app/data/excel_reader.py`, `app/data/data_validator.py`)** — `load_excel_data()` loads both sheets (keeping `phone` as string), and `validate_all()` checks missing required fields, duplicate IDs, Pakistani mobile numbers, emails, amounts, due dates, payment statuses, and orphan `customer_id` links.
-3. **Gated Database Import (`app/data/importer.py`, `app/database/`)** — `create_tables.py` initializes SQLite tables and schema columns (`customers`, `payments`, `reminders`); `import_excel_data()` aborts if validation fails and otherwise imports new rows idempotently via `CustomerRepository` and `PaymentRepository`.
-4. **Agent or Scheduled Entry (`app/agent/`, `app/scheduler/`)** — The streaming LangChain agent (`app/agent/executor.py`) coordinates registered tools to query payments, classify `overdue` / `due_today` / `upcoming` (3-day window) records, and create `pending` reminder rows without duplicates. *(Automated `app/scheduler/` jobs are planned.)*
-5. **Human Approval Gate (`app/services/approval_service.py`, `record_human_approval_tool`)** — Each `pending` reminder must be explicitly marked `approved` or `rejected` (skipped items remain `pending`); unapproved or rejected reminders are never sent.
-6. **Dispatch & Lifecycle Persistence (`app/services/mock_whatsapp_service.py`, `app/services/reminder_service.py`, `app/integrations/whatsapp/`)** — Approved reminders can be simulated (`mock_sent`) or sent live via Meta WhatsApp Cloud API (`sent` with `whatsapp_message_id`, or `failed` with `error_message` saved in SQLite), and `report_tools.py` summarizes lifecycle history.
+2. **Read Workbook (`app/data/excel_reader.py`)** — `load_excel_data()` verifies the workbook exists and is non-empty, then loads both sheets into `pandas` DataFrames while keeping `phone` values as strings.
+3. **Validate Data (`app/data/data_validator.py`)** — `validate_all()` checks for missing fields, duplicate IDs, malformed Pakistani phone numbers, invalid emails, non-positive amounts, invalid due dates, unrecognized payment statuses, and orphan `customer_id` references.
+4. **Import & Persistence (`app/data/importer.py`, `app/database/`)** — `create_tables.py` initializes SQLite tables (`customers`, `payments`, `reminders`), and `import_excel_data()` imports new records while skipping existing IDs. *(Repository classes are scaffolded.)*
+5. **Scheduled Monitoring (`app/scheduler/`)** *(Planned)* — APScheduler jobs periodically scan pending and overdue invoices to decide which customers need a reminder.
+6. **AI Agent & Approval (`app/agent/`, `app/tools/`, `app/services/`)** — The LangChain agent (`create_agent`) inspects customer/payment records via registered tools, generates polite reminder drafts, enforces explicit human approval (`reviewer_confirmed=True` or `approval_service.py`), and streams progress in real time.
+7. **WhatsApp Delivery & Reporting (`app/integrations/whatsapp/`, `app/services/reminder_service.py`, `app/tools/report_tools.py`)** — Approved reminders are dispatched via the Meta WhatsApp Cloud API client (`send_text_message()` / `send_template_message()`), `reminders.status` + `sent_at` are updated in SQLite, and `report_tools.py` summarizes lifecycle history.
 
 ---
 
@@ -65,7 +61,7 @@ stateDiagram-v2
 | :--- | :--- | :--- |
 | `app/data/` | Excel loading, DataFrame validation, and SQLite import | Implemented (`excel_reader.py`, `data_validator.py`, `importer.py`, `test_validation.py`) |
 | `app/schemas/` | Pydantic validation & dispatch schemas | Implemented (`reminder.py`); Scaffold (`customer.py`, `payment.py`) |
-| `app/database/` | SQLAlchemy engine, ORM models, and repositories | Implemented (`connection.py`, `models.py`, `customer_repository.py`, `payment_repository.py`, `reminder_repository.py`) |
+| `app/database/` | SQLAlchemy engine, ORM models, and repositories | Implemented (`connection.py`, `models.py`); Scaffold (repositories) |
 | `app/services/` | Message generation, approval, mock & live WhatsApp delivery | Implemented (`message_service.py`, `approval_service.py`, `mock_whatsapp_service.py`, `reminder_service.py`); Scaffold (`payment_service.py`) |
 | `app/agent/` | LangChain agent, system prompt, Groq/OpenAI LLM, tools & streaming CLI | Implemented (`agent.py`, `cli_ui.py`, `executor.py`, `llm.py`, `prompts.py`, `tools.py`) |
 | `app/tools/` | Customer, payment, reminder, and report tools | Implemented (`customer_tools.py`, `payment_tools.py`, `reminder_tools.py`, `report_tools.py`) |
@@ -73,7 +69,7 @@ stateDiagram-v2
 | `app/scheduler/` | APScheduler setup and recurring reminder jobs | Scaffold |
 | `app/config/` & `app/utils/` | Environment settings, date helpers, and logging config | Implemented (`settings.py`); Scaffold (`app/utils/`) |
 | `app/main.py` | FastAPI application entry point | Scaffold |
-| `tests/` | Automated unit and integration tests | Implemented (`test_agent.py`, `test_customer_tools.py`, `test_excel_reader.py`, `test_whatsapp.py`) |
+| `tests/` | Automated unit and integration tests | Implemented (`test_agent.py`, `test_customer_tools.py`, `test_whatsapp.py`) |
 
 ---
 
@@ -221,10 +217,7 @@ ai-payment-reminder-agent/
 │   │   └── test_validation.py
 │   ├── database/
 │   │   ├── connection.py
-│   │   ├── customer_repository.py
-│   │   ├── models.py
-│   │   ├── payment_repository.py
-│   │   └── reminder_repository.py
+│   │   └── models.py
 │   ├── integrations/whatsapp/
 │   │   ├── client.py
 │   │   └── templates.py
@@ -250,7 +243,6 @@ ai-payment-reminder-agent/
 ├── tests/
 │   ├── test_agent.py
 │   ├── test_customer_tools.py
-│   ├── test_excel_reader.py
 │   └── test_whatsapp.py
 ├── .env.example
 ├── .gitignore

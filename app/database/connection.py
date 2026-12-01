@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event, inspect, text
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 # project root directory
@@ -37,26 +37,4 @@ SessionLocal = sessionmaker(
     autocommit=False,
     expire_on_commit=False,
 )
-
-
-def ensure_schema_columns(target_engine: Engine = engine) -> None:
-    """Safely add newly introduced columns to existing SQLite tables if missing."""
-    inspector = inspect(target_engine)
-    if "reminders" not in inspector.get_table_names():
-        return
-
-    existing_columns = {col["name"] for col in inspector.get_columns("reminders")}
-    migrations = {
-        "whatsapp_message_id": "ALTER TABLE reminders ADD COLUMN whatsapp_message_id VARCHAR(120)",
-        "error_message": "ALTER TABLE reminders ADD COLUMN error_message TEXT",
-    }
-
-    with target_engine.begin() as conn:
-        for col_name, ddl in migrations.items():
-            if col_name not in existing_columns:
-                conn.execute(text(ddl))
-
-
-if DATABASE_PATH.exists():
-    ensure_schema_columns(engine)
 

@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
 from app.database.models import Customer, Payment, Reminder
-from app.database.reminder_repository import ReminderRepository
 from app.integrations.whatsapp.client import WhatsAppClient
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.schemas.reminder import ReminderDispatchSummary
@@ -42,8 +41,12 @@ def send_approved_reminders(
     failed_count = 0
 
     with session_factory() as session:
-        approved_reminders = ReminderRepository.list_by_status_with_details(
-            session, "approved"
+        approved_reminders = (
+            session.query(Reminder, Payment, Customer)
+            .join(Payment, Reminder.payment_id == Payment.payment_id)
+            .join(Customer, Reminder.customer_id == Customer.customer_id)
+            .filter(Reminder.status == "approved")
+            .all()
         )
 
         if not approved_reminders:
@@ -90,8 +93,6 @@ def send_approved_reminders(
 
                 reminder.status = "sent"
                 reminder.sent_at = datetime.now()
-                reminder.whatsapp_message_id = result.message_id
-                reminder.error_message = None
                 session.commit()
                 sent_count += 1
 
@@ -102,10 +103,9 @@ def send_approved_reminders(
 
             except Exception as error:
                 session.rollback()
-                failed_reminder = ReminderRepository.get_by_id(session, reminder_id)
+                failed_reminder = session.get(Reminder, reminder_id)
                 if failed_reminder is not None and not dry_run:
                     failed_reminder.status = "failed"
-                    failed_reminder.error_message = str(error)[:500]
                     session.commit()
                 failed_count += 1
                 print(f"Failed reminder #{reminder_id}: {error}")

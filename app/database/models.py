@@ -5,7 +5,6 @@ from sqlalchemy import (
     Float,
     Date,
     DateTime,
-    Text,
     ForeignKey,
     CheckConstraint,
     UniqueConstraint
@@ -133,14 +132,6 @@ class Reminder(Base):
 
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="pending"
-    )
-
-    whatsapp_message_id: Mapped[str | None] = mapped_column(
-        String(120), nullable=True
-    )
-
-    error_message: Mapped[str | None] = mapped_column(
-        Text, nullable=True
     )
 
     customer: Mapped["Customer"] = relationship(

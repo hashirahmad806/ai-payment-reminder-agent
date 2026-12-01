@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from app.database.connection import SessionLocal
-from app.database.reminder_repository import ReminderRepository
+from app.database.models import Reminder, Payment, Customer
 from app.services.message_service import generate_reminder_message
 
 
@@ -33,8 +33,12 @@ def mock_send_approved_reminders():
     failed_count = 0
 
     try:
-        approved_reminders = ReminderRepository.list_by_status_with_details(
-            session, "approved"
+        approved_reminders = (
+            session.query(Reminder, Payment, Customer)
+            .join(Payment, Reminder.payment_id == Payment.payment_id)
+            .join(Customer, Reminder.customer_id == Customer.customer_id)
+            .filter(Reminder.status == "approved")
+            .all()
         )
 
         if not approved_reminders:
@@ -45,7 +49,7 @@ def mock_send_approved_reminders():
         print("Total approved reminders:", len(approved_reminders))
 
         for reminder, payment, customer in approved_reminders:
-            reminder_id = reminder.reminder_id
+
             try:
                 reminder_data = {
                     "customer_name": customer.full_name,
@@ -68,8 +72,6 @@ def mock_send_approved_reminders():
                 if response["success"]:
                     reminder.status = "mock_sent"
                     reminder.sent_at = datetime.now()
-                    reminder.whatsapp_message_id = response["message_id"]
-                    reminder.error_message = None
 
                     session.commit()
 
@@ -83,11 +85,12 @@ def mock_send_approved_reminders():
                 session.rollback()
 
                 # Mark this reminder as failed
-                failed_reminder = ReminderRepository.get_by_id(session, reminder_id)
+                reminder = session.get(
+                    Reminder, reminder.reminder_id
+                )
 
-                if failed_reminder:
-                    failed_reminder.status = "failed"
-                    failed_reminder.error_message = str(error)[:500]
+                if reminder:
+                    reminder.status = "failed"
                     session.commit()
 
                 failed_count += 1

@@ -1,11 +1,10 @@
-from app.database.connection import engine, ensure_schema_columns
+from app.database.connection import engine
 from app.database.models import Base
 
 
 def main() -> None:
-    """Create all database tables and apply any missing column migrations."""
+    """Create all database tables defined on SQLAlchemy metadata."""
     Base.metadata.create_all(bind=engine)
-    ensure_schema_columns(engine)
     print("All database tables created successfully!")
 
 
