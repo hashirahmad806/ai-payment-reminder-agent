@@ -2,7 +2,7 @@
 
 An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
-> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite database connection/ORM models (`app/database/`), and the Excel-to-SQLite import pipeline are implemented and runnable. Repositories, services, the AI agent, scheduling, WhatsApp integration, and the FastAPI layer remain scaffolded for upcoming implementation.
+> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite database connection/ORM models (`app/database/`), payment/reminder query tools (`app/tools/`), and reminder message generation, interactive approval, and mock WhatsApp delivery (`app/services/`) are implemented and runnable. The AI agent, scheduler, live WhatsApp client, repositories, and FastAPI layer remain scaffolded for upcoming implementation.
 
 ---
 
@@ -41,7 +41,7 @@ stateDiagram-v2
     Reminder_Agent_Flow --> [*] : Reminder cycle complete
 ```
 
-> **Diagram Scope:** `Data_Pipeline` and `Sync_Database` (`app/data/`, `app/database/connection.py`, `app/database/models.py`) are implemented and runnable today. `Reminder_Agent_Flow` represents the planned workflow across the remaining scaffolded modules.
+> **Diagram Scope:** `Data_Pipeline`, `Sync_Database`, reminder detection (`app/tools/`), message drafting, interactive approval, and mock delivery (`app/services/`) are implemented and runnable today. Automated scheduling, LLM agent orchestration, and live WhatsApp transport remain planned across the scaffolded modules.
 
 ### Step-by-Step Flow
 
@@ -62,9 +62,9 @@ stateDiagram-v2
 | `app/data/` | Excel loading, DataFrame validation, and SQLite import | Implemented (`excel_reader.py`, `data_validator.py`, `importer.py`, `test_validation.py`) |
 | `app/schemas/` | Pydantic data validation schemas | Scaffold |
 | `app/database/` | SQLAlchemy engine, ORM models, and repositories | Implemented (`connection.py`, `models.py`); Scaffold (repositories) |
-| `app/services/` | Payment, reminder, message, and approval business logic | Scaffold |
+| `app/services/` | Message generation, interactive approval, and mock WhatsApp sending | Implemented (`message_service.py`, `approval_service.py`, `mock_whatsapp_service.py`); Scaffold (`payment_service.py`, `reminder_service.py`) |
 | `app/agent/` | LangChain LLM setup, prompts, agent, tools, and executor | Scaffold |
-| `app/tools/` | Agent-callable customer, payment, reminder, and report tools | Scaffold |
+| `app/tools/` | Customer, payment, reminder, and report tools | Implemented (`payment_tools.py`, `reminder_tools.py`); Scaffold (`customer_tools.py`, `report_tools.py`) |
 | `app/integrations/whatsapp/` | WhatsApp API client and message templates | Scaffold |
 | `app/scheduler/` | APScheduler setup and recurring reminder jobs | Scaffold |
 | `app/config/` & `app/utils/` | Environment settings, date helpers, and logging config | Scaffold |
@@ -138,6 +138,18 @@ pip install -r requirements.txt
 .venv\Scripts\python.exe verify_import.py
 ```
 
+### 6. Run Reminder, Approval & Mock WhatsApp Flows
+
+```powershell
+.venv\Scripts\python.exe app\tools\payment_tools.py
+.venv\Scripts\python.exe -m app.tools.reminder_tools
+.venv\Scripts\python.exe test_message.py
+.venv\Scripts\python.exe test_all_messages.py
+.venv\Scripts\python.exe -m app.services.approval_service
+.venv\Scripts\python.exe check_reminder_status.py
+.venv\Scripts\python.exe -m app.services.mock_whatsapp_service
+```
+
 ---
 
 ## Tech Stack
@@ -169,7 +181,12 @@ ai-payment-reminder-agent/
 │   ├── scheduler/
 │   ├── schemas/
 │   ├── services/
+│   │   ├── approval_service.py
+│   │   ├── message_service.py
+│   │   └── mock_whatsapp_service.py
 │   ├── tools/
+│   │   ├── payment_tools.py
+│   │   └── reminder_tools.py
 │   ├── utils/
 │   └── main.py
 ├── data/
@@ -179,9 +196,12 @@ ai-payment-reminder-agent/
 ├── tests/
 ├── .env.example
 ├── .gitignore
+├── check_reminder_status.py
 ├── check_tables.py
 ├── create_tables.py
 ├── LICENSE
 ├── requirements.txt
+├── test_all_messages.py
+├── test_message.py
 └── verify_import.py
 ```
