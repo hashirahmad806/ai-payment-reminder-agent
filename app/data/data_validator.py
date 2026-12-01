@@ -77,3 +77,27 @@ def validate_all(
         "invalid_statuses": validate_payment_status(payments_df),
         "unknown_customers": validate_customer_references(customers_df, payments_df),
     }
+
+
+def summarize_validation_errors(
+    report: dict[str, pd.Series | pd.DataFrame],
+) -> dict[str, int]:
+    """Return non-zero error counts across required fields and DataFrame checks."""
+    optional_columns = {
+        "missing_customer_values": {"email"},
+        "missing_payment_values": {"paid_date"},
+    }
+
+    errors: dict[str, int] = {}
+    for check_name, result in report.items():
+        if isinstance(result, pd.Series):
+            ignored = optional_columns.get(check_name, set())
+            required = result.drop(labels=list(ignored), errors="ignore")
+            count = int(required.sum())
+        else:
+            count = len(result)
+
+        if count > 0:
+            errors[check_name] = count
+
+    return errors

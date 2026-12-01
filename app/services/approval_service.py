@@ -1,6 +1,6 @@
 
 from app.database.connection import SessionLocal
-from app.database.models import Reminder
+from app.database.reminder_repository import ReminderRepository
 from app.services.message_service import generate_all_reminder_messages
 
 
@@ -16,10 +16,11 @@ def review_reminder_messages():
 
         for item in messages:
 
-            reminder = session.query(Reminder).filter_by(
-                payment_id=item["payment_id"],
-                reminder_type=item["reminder_type"]
-            ).first()
+            reminder = ReminderRepository.get_by_payment_and_type(
+                session,
+                item["payment_id"],
+                item["reminder_type"],
+            )
 
             if reminder is None or reminder.status != "pending":
                 skipped_count += 1

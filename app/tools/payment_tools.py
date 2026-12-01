@@ -6,11 +6,11 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
 from app.database.models import Customer, Payment
+from app.database.payment_repository import PaymentRepository
 
 ALLOWED_PAYMENT_STATUSES = {"pending", "overdue", "paid"}
 
@@ -44,14 +44,7 @@ def get_payments_by_status(
         )
 
     with session_factory() as session:
-        query = (
-            session.query(Payment, Customer)
-            .join(Customer, Payment.customer_id == Customer.customer_id)
-        )
-        if normalized != "all":
-            query = query.filter(Payment.status == normalized)
-
-        rows = query.order_by(Payment.due_date, Payment.payment_id).all()
+        rows = PaymentRepository.list_with_customers(session, status=normalized)
         return [_serialize_payment_row(payment, customer) for payment, customer in rows]
 
 
@@ -74,12 +67,7 @@ def get_total_outstanding(
 ) -> float:
     """Return total unpaid (pending + overdue) payment amount."""
     with session_factory() as session:
-        total = (
-            session.query(func.sum(Payment.amount))
-            .filter(Payment.status.in_(["pending", "overdue"]))
-            .scalar()
-        )
-        return float(total or 0.0)
+        return PaymentRepository.total_outstanding(session)
 
 
 if __name__ == "__main__":

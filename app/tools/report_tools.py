@@ -1,11 +1,11 @@
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
-from app.database.models import Customer, Payment, Reminder
+from app.database.payment_repository import PaymentRepository
+from app.database.reminder_repository import ReminderRepository
 from app.services.message_service import generate_reminder_message
 
 
@@ -14,12 +14,7 @@ def get_reminder_status_summary(
 ) -> dict[str, int]:
     """Return counts of reminder records grouped by lifecycle status."""
     with session_factory() as session:
-        rows = (
-            session.query(Reminder.status, func.count(Reminder.reminder_id))
-            .group_by(Reminder.status)
-            .all()
-        )
-        return {str(status): int(count) for status, count in rows}
+        return ReminderRepository.count_by_status(session)
 
 
 def get_reminder_history(
@@ -33,20 +28,11 @@ def get_reminder_history(
     cleaned_customer_id = customer_id.strip() if customer_id else None
 
     with session_factory() as session:
-        query = (
-            session.query(Reminder, Payment, Customer)
-            .join(Payment, Reminder.payment_id == Payment.payment_id)
-            .join(Customer, Reminder.customer_id == Customer.customer_id)
-        )
-        if normalized_status != "all":
-            query = query.filter(Reminder.status == normalized_status)
-        if cleaned_customer_id:
-            query = query.filter(Reminder.customer_id == cleaned_customer_id)
-
-        rows = (
-            query.order_by(Reminder.reminder_id.desc())
-            .limit(max(1, limit))
-            .all()
+        rows = ReminderRepository.list_history(
+            session,
+            status=normalized_status,
+            customer_id=cleaned_customer_id,
+            limit=limit,
         )
 
         history: list[dict[str, Any]] = []
@@ -75,6 +61,8 @@ def get_reminder_history(
                     "reminder_type": reminder.reminder_type,
                     "status": reminder.status,
                     "sent_at": reminder.sent_at.isoformat() if reminder.sent_at else None,
+                    "whatsapp_message_id": reminder.whatsapp_message_id,
+                    "error_message": reminder.error_message,
                     "message": message,
                 }
             )
@@ -87,24 +75,14 @@ def generate_reminder_report(
 ) -> dict[str, Any]:
     """Generate an overall report across payments and reminder lifecycle statuses."""
     with session_factory() as session:
-        payment_rows = (
-            session.query(Payment.status, func.count(Payment.payment_id))
-            .group_by(Payment.status)
-            .all()
-        )
-        outstanding = (
-            session.query(func.sum(Payment.amount))
-            .filter(Payment.status.in_(["pending", "overdue"]))
-            .scalar()
-        )
-
-    reminder_counts = get_reminder_status_summary(session_factory=session_factory)
-    payment_counts = {str(status): int(count) for status, count in payment_rows}
+        payment_counts = PaymentRepository.count_by_status(session)
+        outstanding = PaymentRepository.total_outstanding(session)
+        reminder_counts = ReminderRepository.count_by_status(session)
 
     return {
         "total_payments": sum(payment_counts.values()),
         "payments_by_status": payment_counts,
-        "total_outstanding_amount": float(outstanding or 0.0),
+        "total_outstanding_amount": outstanding,
         "total_reminders": sum(reminder_counts.values()),
         "reminders_by_status": reminder_counts,
         "pending_approval_count": reminder_counts.get("pending", 0),

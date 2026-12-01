@@ -5,7 +5,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
-from app.database.models import Customer, Payment, Reminder
+from app.database.models import Reminder
+from app.database.payment_repository import PaymentRepository
+from app.database.reminder_repository import ReminderRepository
 
 
 def get_payments_needing_reminders(
@@ -21,13 +23,7 @@ def get_payments_needing_reminders(
     upcoming_date = today + timedelta(days=upcoming_days)
 
     with session_factory() as session:
-        payments = (
-            session.query(Payment, Customer)
-            .join(Customer, Payment.customer_id == Customer.customer_id)
-            .filter(Payment.status.in_(["pending", "overdue"]))
-            .order_by(Payment.due_date, Payment.payment_id)
-            .all()
-        )
+        payments = PaymentRepository.list_unpaid_with_customers(session)
 
         reminders: list[dict[str, Any]] = []
         for payment, customer in payments:
@@ -74,19 +70,16 @@ def create_reminder_records(
             skipped_count = 0
 
             for item in reminders:
-                existing = (
-                    session.query(Reminder)
-                    .filter_by(
-                        payment_id=item["payment_id"],
-                        reminder_type=item["reminder_type"],
-                    )
-                    .first()
+                existing = ReminderRepository.get_by_payment_and_type(
+                    session,
+                    item["payment_id"],
+                    item["reminder_type"],
                 )
                 if existing is not None:
                     skipped_count += 1
                     continue
 
-                payment = session.get(Payment, item["payment_id"])
+                payment = PaymentRepository.get_by_id(session, item["payment_id"])
                 if payment is None:
                     skipped_count += 1
                     continue
@@ -122,7 +115,7 @@ def set_reminder_approval_status(
         raise ValueError("Decision must be 'approved' or 'rejected'.")
 
     with session_factory() as session:
-        reminder = session.get(Reminder, reminder_id)
+        reminder = ReminderRepository.get_by_id(session, reminder_id)
         if reminder is None:
             raise ValueError(f"Reminder ID {reminder_id} was not found.")
 

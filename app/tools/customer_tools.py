@@ -1,11 +1,12 @@
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
-from app.database.models import Customer, Payment
+from app.database.customer_repository import CustomerRepository
+from app.database.models import Customer
+from app.database.payment_repository import PaymentRepository
 
 
 def _serialize_customer(customer: Customer) -> dict[str, Any]:
@@ -28,7 +29,7 @@ def get_customer_by_id(
         return None
 
     with session_factory() as session:
-        customer = session.get(Customer, cleaned_id)
+        customer = CustomerRepository.get_by_id(session, cleaned_id)
         return _serialize_customer(customer) if customer is not None else None
 
 
@@ -37,27 +38,8 @@ def search_customers(
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> list[dict[str, Any]]:
     """Search customers by customer_id, full_name, phone, or email (case-insensitive)."""
-    cleaned = query.strip()
-    if not cleaned:
-        with session_factory() as session:
-            customers = session.query(Customer).order_by(Customer.customer_id).all()
-            return [_serialize_customer(c) for c in customers]
-
-    pattern = f"%{cleaned}%"
     with session_factory() as session:
-        customers = (
-            session.query(Customer)
-            .filter(
-                or_(
-                    Customer.customer_id.ilike(pattern),
-                    Customer.full_name.ilike(pattern),
-                    Customer.phone.ilike(pattern),
-                    Customer.email.ilike(pattern),
-                )
-            )
-            .order_by(Customer.customer_id)
-            .all()
-        )
+        customers = CustomerRepository.search(session, query)
         return [_serialize_customer(c) for c in customers]
 
 
@@ -71,12 +53,7 @@ def get_customer_payments(
         return []
 
     with session_factory() as session:
-        payments = (
-            session.query(Payment)
-            .filter(Payment.customer_id == cleaned_id)
-            .order_by(Payment.due_date, Payment.payment_id)
-            .all()
-        )
+        payments = PaymentRepository.list_by_customer(session, cleaned_id)
         return [
             {
                 "payment_id": payment.payment_id,

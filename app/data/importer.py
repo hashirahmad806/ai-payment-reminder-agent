@@ -1,4 +1,5 @@
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -6,19 +7,34 @@ if __package__ in (None, ""):
 
 import pandas as pd
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
+from app.data.data_validator import summarize_validation_errors, validate_all
 from app.data.excel_reader import load_excel_data
 from app.database.connection import SessionLocal
+from app.database.customer_repository import CustomerRepository
 from app.database.models import Customer, Payment
+from app.database.payment_repository import PaymentRepository
 
 
-def import_excel_data(file_path: Path | str | None = None) -> tuple[int, int]:
-    """Import customers and payments from Excel into the database, skipping existing IDs."""
+def import_excel_data(
+    file_path: Path | str | None = None,
+    validate_before_import: bool = True,
+    session_factory: Callable[[], Session] = SessionLocal,
+) -> tuple[int, int]:
+    """Validate and import customers and payments from Excel, skipping existing IDs."""
     customers_df, payments_df = (
         load_excel_data() if file_path is None else load_excel_data(file_path)
     )
 
-    session = SessionLocal()
+    if validate_before_import:
+        report = validate_all(customers_df, payments_df)
+        errors = summarize_validation_errors(report)
+        if errors:
+            details = ", ".join(f"{name}={count}" for name, count in errors.items())
+            raise ValueError(f"Excel validation failed before import ({details}).")
+
+    session = session_factory()
 
     try:
         customer_count = 0
@@ -33,7 +49,9 @@ def import_excel_data(file_path: Path | str | None = None) -> tuple[int, int]:
             customer_id = str(row["customer_id"]).strip()
 
             # Skip existing or duplicate customers in the same batch
-            if customer_id in seen_customer_ids or session.get(Customer, customer_id):
+            if customer_id in seen_customer_ids or CustomerRepository.get_by_id(
+                session, customer_id
+            ):
                 skipped_customers += 1
                 continue
             seen_customer_ids.add(customer_id)
@@ -56,7 +74,9 @@ def import_excel_data(file_path: Path | str | None = None) -> tuple[int, int]:
             payment_id = str(row["payment_id"]).strip()
 
             # Skip existing or duplicate payments in the same batch
-            if payment_id in seen_payment_ids or session.get(Payment, payment_id):
+            if payment_id in seen_payment_ids or PaymentRepository.get_by_id(
+                session, payment_id
+            ):
                 skipped_payments += 1
                 continue
             seen_payment_ids.add(payment_id)
