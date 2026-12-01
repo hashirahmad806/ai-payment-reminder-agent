@@ -1,0 +1,318 @@
+from datetime import date
+import io
+import json
+
+import httpx
+import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
+from pydantic import SecretStr
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.agent import (
+    SYSTEM_PROMPT,
+    build_agent_system_prompt,
+    build_agent_tools,
+    build_payment_reminder_agent,
+    create_llm,
+    run_agent_instruction,
+    stream_agent_instruction,
+)
+from app.agent.cli_ui import (
+    AnsiTheme,
+    StreamMarkdownRenderer,
+    render_banner,
+    render_status_panel,
+)
+from app.config.settings import WhatsAppSettings, get_llm_settings
+from app.database.models import Base, Customer, Payment, Reminder
+from app.integrations.whatsapp.client import WhatsAppClient
+
+
+class ToolReadyFakeChatModel(GenericFakeChatModel):
+    """Fake chat model supporting bind_tools and tool-call streaming for offline tests."""
+
+    def bind_tools(self, tools, *, tool_choice=None, **kwargs):
+        return self
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        chat_result = self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        message = chat_result.generations[0].message
+        if isinstance(message, AIMessage) and message.tool_calls and not message.content:
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(
+                    content="",
+                    id=message.id,
+                    tool_call_chunks=[
+                        {
+                            "name": tc["name"],
+                            "args": json.dumps(tc.get("args", {})),
+                            "id": tc.get("id"),
+                            "index": idx,
+                            "type": "tool_call_chunk",
+                        }
+                        for idx, tc in enumerate(message.tool_calls)
+                    ],
+                )
+            )
+            return
+        # Restore message back to iterator so super()._stream pops it cleanly
+        self.messages = iter([message, *list(self.messages)])
+        yield from super()._stream(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+def _create_agent_test_db():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+    )
+    with session_factory() as session:
+        session.add(
+            Customer(
+                customer_id="C001",
+                full_name="Ali Khan",
+                phone="03001234567",
+                email="ali@example.com",
+            )
+        )
+        session.add(
+            Payment(
+                payment_id="P001",
+                customer_id="C001",
+                invoice_number="INV-100",
+                amount=15000.0,
+                currency="PKR",
+                due_date=date(2026, 11, 25),
+                status="overdue",
+            )
+        )
+        session.add(
+            Reminder(
+                customer_id="C001",
+                payment_id="P001",
+                reminder_type="overdue",
+                status="pending",
+            )
+        )
+        session.commit()
+    return session_factory
+
+
+def test_prompts_and_llm_settings(monkeypatch) -> None:
+    prompt = build_agent_system_prompt(current_date=date(2026, 12, 2))
+    assert "# ROLE: AI WhatsApp Payment Reminder Agent" in SYSTEM_PROMPT
+    assert "Current system date: 2026-12-02" in prompt
+
+    monkeypatch.setattr("app.config.settings.load_dotenv", lambda *a, **k: False)
+    for var in (
+        "OPENAI_API_KEY",
+        "GROQ_API_KEY",
+        "MODEL_PROVIDER",
+        "MODEL",
+        "OPENAI_MODEL",
+        "OPENAI_BASE_URL",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        get_llm_settings(require_configured=True)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-secret")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    llm = create_llm()
+    assert llm.model_name == "gpt-4o-mini"
+    assert "sk-test-secret" not in repr(llm)
+
+
+def test_groq_llm_settings_and_client(monkeypatch) -> None:
+    monkeypatch.setattr("app.config.settings.load_dotenv", lambda *a, **k: False)
+    for var in ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+    monkeypatch.setenv("MODEL_PROVIDER", "groq")
+    monkeypatch.setenv("MODEL", "openai/gpt-oss-120b")
+
+    settings = get_llm_settings(require_configured=True)
+    assert settings.provider == "groq"
+    assert settings.model == "openai/gpt-oss-120b"
+    assert settings.base_url == "https://api.groq.com/openai/v1"
+
+    llm = create_llm(settings=settings)
+    assert llm.model_name == "openai/gpt-oss-120b"
+    assert "gsk-test-secret" not in repr(llm)
+
+
+def test_agent_tools_enforce_approval_and_mocked_send() -> None:
+    session_factory = _create_agent_test_db()
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"messages": [{"id": "wamid.agent123"}]})
+
+    wa_client = WhatsAppClient(
+        settings=WhatsAppSettings(
+            access_token=SecretStr("wa-secret"),
+            phone_number_id="123456",
+            api_version="v22.0",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    tools = {
+        tool_obj.name: tool_obj
+        for tool_obj in build_agent_tools(
+            session_factory=session_factory,
+            whatsapp_client=wa_client,
+        )
+    }
+
+    # Cannot approve without explicit human confirmation flag
+    blocked = tools["record_human_approval_tool"].invoke(
+        {"reminder_id": 1, "decision": "approved", "reviewer_confirmed": False}
+    )
+    assert "error" in blocked
+
+    # Sending before approval finds 0 approved reminders
+    nothing_sent = tools["send_approved_reminders_tool"].invoke({"dry_run": False})
+    assert nothing_sent == {"dry_run": False, "total": 0, "sent": 0, "failed": 0}
+
+    # Explicit confirmation approves reminder #1, then live send succeeds
+    approved = tools["record_human_approval_tool"].invoke(
+        {"reminder_id": 1, "decision": "approved", "reviewer_confirmed": True}
+    )
+    assert approved["status"] == "approved"
+
+    dispatched = tools["send_approved_reminders_tool"].invoke({"dry_run": False})
+    assert dispatched == {"dry_run": False, "total": 1, "sent": 1, "failed": 0}
+
+    history = tools["get_reminder_history_tool"].invoke({"status": "sent"})
+    assert history["count"] == 1
+    assert history["reminders"][0]["payment_id"] == "P001"
+
+    # Regression check: empty query results must always serialize as string ToolMessage.content
+    for tool_name, args in [
+        ("lookup_customer_tool", {"query": "NONEXISTENT"}),
+        ("get_customer_payments_tool", {"customer_id": "C999"}),
+        ("draft_reminder_messages_tool", {"reminder_id": 9999}),
+        ("get_reminder_history_tool", {"status": "rejected"}),
+    ]:
+        tm = tools[tool_name].invoke(
+            {"name": tool_name, "args": args, "id": "call_empty", "type": "tool_call"}
+        )
+        assert isinstance(tm.content, str) and len(tm.content) > 0
+
+
+def test_agent_graph_executes_tool_call_loop_offline() -> None:
+    session_factory = _create_agent_test_db()
+    fake_llm = ToolReadyFakeChatModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "get_summary_report_tool",
+                            "args": {},
+                            "id": "call_report_1",
+                        }
+                    ],
+                ),
+                AIMessage(
+                    content="Report retrieved: 1 payment (PKR 15,000.00 outstanding) and 1 pending reminder."
+                ),
+            ]
+        )
+    )
+
+    agent = build_payment_reminder_agent(
+        model=fake_llm,
+        session_factory=session_factory,
+    )
+    reply = run_agent_instruction("Show me the reminder summary report.", agent=agent)
+
+    assert "1 pending reminder" in reply
+    # Ensure tool execution actually occurred inside the graph
+    with session_factory() as session:
+        assert session.query(Reminder).count() == 1
+
+
+def test_stream_markdown_renderer_and_ui_panels() -> None:
+    buf = io.StringIO()
+    renderer = StreamMarkdownRenderer(buf, ansi_enabled=True)
+    for token in ["**Sum", "mary**\n", "* ", "Item `P001`"]:
+        renderer.write(token)
+    renderer.flush()
+
+    rendered = buf.getvalue()
+    assert "\x1b[1mSummary\x1b[22m" in rendered
+    assert "  • Item \x1b[36mP001\x1b[39m" in rendered
+
+    theme = AnsiTheme(enabled=False)
+    banner = render_banner(theme, "groq", "openai/gpt-oss-120b", whatsapp_ready=True)
+    assert "AI WhatsApp Payment Reminder Agent" in banner
+    assert "WhatsApp Connected" in banner
+
+    panel = render_status_panel(
+        theme,
+        {
+            "total_payments": 20,
+            "payments_by_status": {"overdue": 7, "pending": 8, "paid": 5},
+            "total_outstanding_amount": 366500.0,
+            "total_reminders": 14,
+            "reminders_by_status": {"pending": 10, "mock_sent": 4},
+        },
+    )
+    assert "PKR 366,500.00" in panel
+    assert "pending=10" in panel
+
+
+def test_stream_agent_instruction_streams_tools_and_text_offline() -> None:
+    session_factory = _create_agent_test_db()
+    fake_llm = ToolReadyFakeChatModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "get_summary_report_tool",
+                            "args": {},
+                            "id": "call_stream_1",
+                        }
+                    ],
+                ),
+                AIMessage(content="**Status**\n* Pending: 1\n* Overdue: 1"),
+            ]
+        )
+    )
+
+    agent = build_payment_reminder_agent(
+        model=fake_llm,
+        session_factory=session_factory,
+    )
+    out = io.StringIO()
+    reply, turn_messages = stream_agent_instruction(
+        "Status?",
+        agent=agent,
+        stream=out,
+        use_ansi=False,
+    )
+
+    terminal_text = out.getvalue()
+    assert "**Status**" in reply
+    assert "✓ get_summary_report_tool" in terminal_text
+    assert "Agent ▸ Status" in terminal_text
+    assert "  • Pending: 1" in terminal_text
+    assert "1 tool" in terminal_text
+    assert len(turn_messages) >= 2

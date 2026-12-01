@@ -2,7 +2,7 @@
 
 An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
-> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite database connection/ORM models (`app/database/`), payment/reminder query tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), `.env` settings (`app/config/`), and mocked WhatsApp tests (`tests/test_whatsapp.py`) are implemented and runnable. The AI agent, scheduler, repositories, and FastAPI layer remain scaffolded for upcoming implementation.
+> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite connection/ORM models (`app/database/`), customer/payment/reminder/report tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), Groq/OpenAI + WhatsApp configuration (`app/config/`), the streaming LangChain agent CLI (`app/agent/`), and 22 automated tests (`tests/`) are implemented and runnable. Only the APScheduler job runner, repository wrappers, and FastAPI layer remain scaffolded for upcoming implementation.
 
 ---
 
@@ -41,7 +41,7 @@ stateDiagram-v2
     Reminder_Agent_Flow --> [*] : Reminder cycle complete
 ```
 
-> **Diagram Scope:** `Data_Pipeline`, `Sync_Database`, reminder detection (`app/tools/`), message drafting, interactive approval, and both mock and live Meta WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`) are implemented and runnable today. Automated scheduling and LLM agent orchestration remain planned across the scaffolded modules.
+> **Diagram Scope:** `Data_Pipeline`, `Sync_Database`, the LangChain AI agent (`app/agent/`), customer/payment/reminder/report tools (`app/tools/`), interactive approval, and both mock and live Meta WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`) are implemented and runnable today. Automated background scheduling (`app/scheduler/`) remains planned across the scaffolded modules.
 
 ### Step-by-Step Flow
 
@@ -50,8 +50,8 @@ stateDiagram-v2
 3. **Validate Data (`app/data/data_validator.py`)** — `validate_all()` checks for missing fields, duplicate IDs, malformed Pakistani phone numbers, invalid emails, non-positive amounts, invalid due dates, unrecognized payment statuses, and orphan `customer_id` references.
 4. **Import & Persistence (`app/data/importer.py`, `app/database/`)** — `create_tables.py` initializes SQLite tables (`customers`, `payments`, `reminders`), and `import_excel_data()` imports new records while skipping existing IDs. *(Repository classes are scaffolded.)*
 5. **Scheduled Monitoring (`app/scheduler/`)** *(Planned)* — APScheduler jobs periodically scan pending and overdue invoices to decide which customers need a reminder.
-6. **AI Agent & Approval (`app/agent/`, `app/tools/`, `app/services/`)** *(Planned)* — LangChain tools inspect customer/payment history, generate context-aware reminder messages, and pass them through `approval_service.py` before sending.
-7. **WhatsApp Delivery & Reporting (`app/integrations/whatsapp/`, `app/services/reminder_service.py`)** — Approved reminders are dispatched via the Meta WhatsApp Cloud API client (`send_text_message()` / `send_template_message()`), and `reminders.status` + `sent_at` are updated in SQLite. *(Reporting tools remain scaffolded.)*
+6. **AI Agent & Approval (`app/agent/`, `app/tools/`, `app/services/`)** — The LangChain agent (`create_agent`) inspects customer/payment records via registered tools, generates polite reminder drafts, enforces explicit human approval (`reviewer_confirmed=True` or `approval_service.py`), and streams progress in real time.
+7. **WhatsApp Delivery & Reporting (`app/integrations/whatsapp/`, `app/services/reminder_service.py`, `app/tools/report_tools.py`)** — Approved reminders are dispatched via the Meta WhatsApp Cloud API client (`send_text_message()` / `send_template_message()`), `reminders.status` + `sent_at` are updated in SQLite, and `report_tools.py` summarizes lifecycle history.
 
 ---
 
@@ -63,13 +63,13 @@ stateDiagram-v2
 | `app/schemas/` | Pydantic validation & dispatch schemas | Implemented (`reminder.py`); Scaffold (`customer.py`, `payment.py`) |
 | `app/database/` | SQLAlchemy engine, ORM models, and repositories | Implemented (`connection.py`, `models.py`); Scaffold (repositories) |
 | `app/services/` | Message generation, approval, mock & live WhatsApp delivery | Implemented (`message_service.py`, `approval_service.py`, `mock_whatsapp_service.py`, `reminder_service.py`); Scaffold (`payment_service.py`) |
-| `app/agent/` | LangChain LLM setup, prompts, agent, tools, and executor | Scaffold |
-| `app/tools/` | Customer, payment, reminder, and report tools | Implemented (`payment_tools.py`, `reminder_tools.py`); Scaffold (`customer_tools.py`, `report_tools.py`) |
+| `app/agent/` | LangChain agent, system prompt, Groq/OpenAI LLM, tools & streaming CLI | Implemented (`agent.py`, `cli_ui.py`, `executor.py`, `llm.py`, `prompts.py`, `tools.py`) |
+| `app/tools/` | Customer, payment, reminder, and report tools | Implemented (`customer_tools.py`, `payment_tools.py`, `reminder_tools.py`, `report_tools.py`) |
 | `app/integrations/whatsapp/` | Meta WhatsApp Cloud API client and message payloads | Implemented (`client.py`, `templates.py`) |
 | `app/scheduler/` | APScheduler setup and recurring reminder jobs | Scaffold |
 | `app/config/` & `app/utils/` | Environment settings, date helpers, and logging config | Implemented (`settings.py`); Scaffold (`app/utils/`) |
 | `app/main.py` | FastAPI application entry point | Scaffold |
-| `tests/` | Automated unit and integration tests | Implemented (`test_whatsapp.py`); Scaffold (other suites) |
+| `tests/` | Automated unit and integration tests | Implemented (`test_agent.py`, `test_customer_tools.py`, `test_whatsapp.py`) |
 
 ---
 
@@ -150,17 +150,28 @@ pip install -r requirements.txt
 .venv\Scripts\python.exe -m app.services.mock_whatsapp_service
 ```
 
-### 7. Live WhatsApp Cloud API Setup & Tests
+### 7. Live WhatsApp Cloud API & Streaming AI Agent
 
-Copy `.env.example` to `.env` and fill in your Meta WhatsApp Cloud API credentials:
+Copy `.env.example` to `.env` and fill in your Meta WhatsApp Cloud API and LLM credentials (Groq or OpenAI):
 
 ```env
 WHATSAPP_ACCESS_TOKEN=your_meta_whatsapp_access_token
 WHATSAPP_PHONE_NUMBER_ID=your_whatsapp_phone_number_id
 WHATSAPP_API_VERSION=v22.0
+
+# Groq (or set OPENAI_API_KEY / OPENAI_MODEL instead)
+GROQ_API_KEY=your_groq_api_key
+MODEL=openai/gpt-oss-120b
+MODEL_PROVIDER=groq
 ```
 
-Preview approved reminders safely (`dry-run` by default) or send live:
+Run the real-time streaming AI agent CLI (supports `/status`, `/help`, `/clear`, `exit`):
+
+```powershell
+.venv\Scripts\python.exe -m app.agent.executor
+```
+
+Preview approved reminders safely (`dry-run` by default), send live, or run the full test suite:
 
 ```powershell
 # Safe dry-run preview
@@ -169,7 +180,7 @@ Preview approved reminders safely (`dry-run` by default) or send live:
 # Send live approved reminders
 .venv\Scripts\python.exe -m app.services.reminder_service --send
 
-# Run unit tests (mocked HTTP & in-memory SQLite)
+# Run unit tests (mocked HTTP, FakeChatModel & in-memory SQLite)
 .venv\Scripts\python.exe -m pytest -v
 ```
 
@@ -191,6 +202,12 @@ Preview approved reminders safely (`dry-run` by default) or send live:
 ai-payment-reminder-agent/
 ├── app/
 │   ├── agent/
+│   │   ├── agent.py
+│   │   ├── cli_ui.py
+│   │   ├── executor.py
+│   │   ├── llm.py
+│   │   ├── prompts.py
+│   │   └── tools.py
 │   ├── config/
 │   │   └── settings.py
 │   ├── data/
@@ -213,8 +230,10 @@ ai-payment-reminder-agent/
 │   │   ├── mock_whatsapp_service.py
 │   │   └── reminder_service.py
 │   ├── tools/
+│   │   ├── customer_tools.py
 │   │   ├── payment_tools.py
-│   │   └── reminder_tools.py
+│   │   ├── reminder_tools.py
+│   │   └── report_tools.py
 │   ├── utils/
 │   └── main.py
 ├── data/
@@ -222,6 +241,8 @@ ai-payment-reminder-agent/
 │   └── test_connection.py
 ├── docs/
 ├── tests/
+│   ├── test_agent.py
+│   ├── test_customer_tools.py
 │   └── test_whatsapp.py
 ├── .env.example
 ├── .gitignore

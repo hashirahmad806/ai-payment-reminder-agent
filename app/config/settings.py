@@ -41,6 +41,24 @@ class WhatsAppSettings(BaseModel):
         return f"https://graph.facebook.com/{version}/{self.phone_number_id.strip()}/messages"
 
 
+GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
+
+
+class LLMSettings(BaseModel):
+    """Validated configuration for OpenAI or OpenAI-compatible chat models (e.g. Groq)."""
+
+    provider: str = "openai"
+    api_key: SecretStr = Field(default=SecretStr(""))
+    model: str = "gpt-4o-mini"
+    base_url: str | None = None
+    temperature: float = 0.0
+
+    @property
+    def is_configured(self) -> bool:
+        """Return True when an LLM API key is configured."""
+        return bool(self.api_key.get_secret_value().strip())
+
+
 def get_whatsapp_settings(require_configured: bool = True) -> WhatsAppSettings:
     """Read WhatsApp configuration from environment / .env."""
     load_dotenv(ENV_PATH, override=False)
@@ -64,6 +82,68 @@ def get_whatsapp_settings(require_configured: bool = True) -> WhatsAppSettings:
         raise ValueError(
             "Missing required WhatsApp environment variables in .env: "
             + ", ".join(missing)
+        )
+
+    return settings
+
+
+def get_llm_settings(require_configured: bool = True) -> LLMSettings:
+    """Read OpenAI or Groq LLM configuration from environment / .env."""
+    load_dotenv(ENV_PATH, override=False)
+
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    explicit_provider = os.getenv("MODEL_PROVIDER", "").strip().lower()
+
+    if explicit_provider:
+        provider = explicit_provider
+    elif groq_key and not openai_key:
+        provider = "groq"
+    else:
+        provider = "openai"
+
+    if provider == "groq":
+        api_key = groq_key or openai_key
+        default_model = "llama-3.3-70b-versatile"
+        base_url = (
+            os.getenv("GROQ_BASE_URL", "").strip()
+            or os.getenv("OPENAI_BASE_URL", "").strip()
+            or GROQ_OPENAI_BASE_URL
+        )
+    elif provider == "openai":
+        api_key = openai_key
+        default_model = "gpt-4o-mini"
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip() or None
+    else:
+        raise ValueError(
+            f"Unsupported MODEL_PROVIDER {provider!r}. Expected 'openai' or 'groq'."
+        )
+
+    model = (
+        os.getenv("MODEL", "").strip()
+        or os.getenv("OPENAI_MODEL", "").strip()
+        or os.getenv("GROQ_MODEL", "").strip()
+        or default_model
+    )
+
+    raw_temp = os.getenv("LLM_TEMPERATURE", "0.0").strip()
+    try:
+        temperature = float(raw_temp) if raw_temp else 0.0
+    except ValueError as exc:
+        raise ValueError(f"Invalid LLM_TEMPERATURE value: {raw_temp!r}") from exc
+
+    settings = LLMSettings(
+        provider=provider,
+        api_key=SecretStr(api_key),
+        model=model,
+        base_url=base_url,
+        temperature=temperature,
+    )
+
+    if require_configured and not settings.is_configured:
+        expected_var = "GROQ_API_KEY" if provider == "groq" else "OPENAI_API_KEY (or GROQ_API_KEY)"
+        raise ValueError(
+            f"Missing required LLM environment variable in .env: {expected_var}"
         )
 
     return settings
