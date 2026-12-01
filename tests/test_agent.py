@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 from pydantic import SecretStr
 from sqlalchemy import create_engine
@@ -21,6 +21,7 @@ from app.agent import (
     run_agent_instruction,
     stream_agent_instruction,
 )
+from app.agent.executor import compact_history
 from app.agent.cli_ui import (
     AnsiTheme,
     StreamMarkdownRenderer,
@@ -316,3 +317,29 @@ def test_stream_agent_instruction_streams_tools_and_text_offline() -> None:
     assert "  • Pending: 1" in terminal_text
     assert "1 tool" in terminal_text
     assert len(turn_messages) >= 2
+
+
+def test_compact_history_drops_tool_blobs_and_caps_size() -> None:
+    session_factory = _create_agent_test_db()
+    tools = {
+        t.name: t
+        for t in build_agent_tools(session_factory=session_factory)
+    }
+    history_res = tools["get_reminder_history_tool"].invoke({"status": "all"})
+    assert "message" not in history_res["reminders"][0]
+    drafts_res = tools["draft_reminder_messages_tool"].invoke({})
+    assert "message" in drafts_res["drafts"][0]
+
+    raw_history = [
+        HumanMessage(content="turn 1"),
+        AIMessage(content="", tool_calls=[{"name": "t", "args": {}, "id": "1"}]),
+        ToolMessage(content="x" * 5000, name="t", tool_call_id="1"),
+        AIMessage(content="A" * 1500),
+        {"role": "user", "content": "turn 2"},
+        {"role": "assistant", "content": "short reply"},
+    ]
+    compacted = compact_history(raw_history, max_messages=4, max_entry_chars=200)
+    assert all(item["role"] in {"user", "assistant"} for item in compacted)
+    assert len(compacted) == 4
+    assert compacted[1]["content"].endswith("...[truncated]")
+    assert len(compacted[1]["content"]) <= 220

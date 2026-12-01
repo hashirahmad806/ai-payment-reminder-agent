@@ -176,6 +176,57 @@ def stream_agent_instruction(
     return final_text, new_messages
 
 
+MAX_HISTORY_MESSAGES = 8
+MAX_HISTORY_ENTRY_CHARS = 900
+MAX_HISTORY_TOTAL_CHARS = 3200
+
+
+def compact_history(
+    history: list[dict[str, Any] | BaseMessage],
+    max_messages: int = MAX_HISTORY_MESSAGES,
+    max_entry_chars: int = MAX_HISTORY_ENTRY_CHARS,
+    max_total_chars: int = MAX_HISTORY_TOTAL_CHARS,
+) -> list[dict[str, str]]:
+    """Keep only recent plain user/assistant turns within strict token-safe char bounds."""
+    simplified: list[dict[str, str]] = []
+    for msg in history:
+        if isinstance(msg, BaseMessage):
+            role = "assistant" if msg.type == "ai" else ("user" if msg.type == "human" else "")
+            if not role or getattr(msg, "tool_calls", None):
+                continue
+            text = _content_to_text(msg.content).strip()
+        elif isinstance(msg, dict):
+            role = str(msg.get("role", "")).strip()
+            if role not in {"user", "assistant"}:
+                continue
+            text = _content_to_text(msg.get("content", "")).strip()
+        else:
+            continue
+
+        if not text:
+            continue
+        if len(text) > max_entry_chars:
+            text = text[:max_entry_chars].rstrip() + "\n...[truncated]"
+        simplified.append({"role": role, "content": text})
+
+    trimmed = simplified[-max_messages:]
+    while len(trimmed) > 2 and sum(len(item["content"]) for item in trimmed) > max_total_chars:
+        trimmed = trimmed[2:]
+    return trimmed
+
+
+def _format_cli_error(error: Exception) -> str:
+    """Format API or rate-limit errors concisely for terminal users."""
+    text = str(error)
+    lowered = text.lower()
+    if "413" in text or "rate_limit" in lowered or "tokens per minute" in lowered:
+        return (
+            "Token rate limit reached (Groq on_demand 8,000 TPM). "
+            "Wait a few seconds or type /clear to reset context, then retry."
+        )
+    return f"Error: {text}"
+
+
 def run_interactive_cli() -> None:
     """Start a real-time streaming terminal UI for the AI Payment Reminder Agent."""
     ansi_enabled = configure_terminal(sys.stdout)
@@ -228,18 +279,24 @@ def run_interactive_cli() -> None:
             continue
 
         try:
-            _, turn_messages = stream_agent_instruction(
+            reply_text, _ = stream_agent_instruction(
                 user_input,
                 agent=agent,
                 history=history,
                 stream=sys.stdout,
                 use_ansi=ansi_enabled,
             )
-            history.extend([{"role": "user", "content": user_input}, *turn_messages])
+            history = compact_history(
+                [
+                    *history,
+                    {"role": "user", "content": user_input},
+                    {"role": "assistant", "content": reply_text},
+                ]
+            )
         except KeyboardInterrupt:
             print(f"\n{theme.yellow('Response interrupted.')}")
         except Exception as error:
-            print(f"\n{theme.red(f'Error: {error}')}")
+            print(f"\n{theme.red(_format_cli_error(error))}")
 
 
 if __name__ == "__main__":

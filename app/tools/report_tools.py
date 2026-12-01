@@ -26,6 +26,7 @@ def get_reminder_history(
     status: str | None = None,
     customer_id: str | None = None,
     limit: int = 50,
+    include_message: bool = True,
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> list[dict[str, Any]]:
     """Retrieve reminder history joined with customer and payment details."""
@@ -51,33 +52,32 @@ def get_reminder_history(
 
         history: list[dict[str, Any]] = []
         for reminder, payment, customer in rows:
-            message = generate_reminder_message(
-                {
-                    "customer_name": customer.full_name,
-                    "amount": payment.amount,
-                    "invoice_number": payment.invoice_number,
-                    "due_date": str(payment.due_date),
-                    "reminder_type": reminder.reminder_type,
-                }
-            )
-            history.append(
-                {
-                    "reminder_id": reminder.reminder_id,
-                    "customer_id": customer.customer_id,
-                    "customer_name": customer.full_name,
-                    "phone": customer.phone,
-                    "payment_id": payment.payment_id,
-                    "invoice_number": payment.invoice_number,
-                    "amount": payment.amount,
-                    "currency": payment.currency,
-                    "due_date": str(payment.due_date),
-                    "payment_status": payment.status,
-                    "reminder_type": reminder.reminder_type,
-                    "status": reminder.status,
-                    "sent_at": reminder.sent_at.isoformat() if reminder.sent_at else None,
-                    "message": message,
-                }
-            )
+            item: dict[str, Any] = {
+                "reminder_id": reminder.reminder_id,
+                "customer_id": customer.customer_id,
+                "customer_name": customer.full_name,
+                "phone": customer.phone,
+                "payment_id": payment.payment_id,
+                "invoice_number": payment.invoice_number,
+                "amount": payment.amount,
+                "currency": payment.currency,
+                "due_date": str(payment.due_date),
+                "payment_status": payment.status,
+                "reminder_type": reminder.reminder_type,
+                "status": reminder.status,
+                "sent_at": reminder.sent_at.isoformat() if reminder.sent_at else None,
+            }
+            if include_message:
+                item["message"] = generate_reminder_message(
+                    {
+                        "customer_name": customer.full_name,
+                        "amount": payment.amount,
+                        "invoice_number": payment.invoice_number,
+                        "due_date": str(payment.due_date),
+                        "reminder_type": reminder.reminder_type,
+                    }
+                )
+            history.append(item)
 
         return history
 

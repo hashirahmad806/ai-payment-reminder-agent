@@ -79,7 +79,8 @@ def build_agent_tools(
         """Retrieve pending reminders along with their formatted polite WhatsApp message drafts."""
         pending = get_reminder_history(
             status="pending",
-            limit=100,
+            limit=25,
+            include_message=True,
             session_factory=session_factory,
         )
         if reminder_id is not None:
@@ -95,6 +96,8 @@ def build_agent_tools(
         history = get_reminder_history(
             status=status,
             customer_id=customer_id,
+            limit=25,
+            include_message=False,
             session_factory=session_factory,
         )
         return {"status": status, "count": len(history), "reminders": history}
