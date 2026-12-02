@@ -575,4 +575,50 @@ def test_stream_agent_instruction_retries_parse_failure_and_formats_cli_errors()
     assert "Model tool-call formatting failed" in _format_cli_error(
         RuntimeError("Parsing failed. code tool_use_failed")
     )
+    assert "unavailable tool" in _format_cli_error(
+        RuntimeError(
+            "Error code: 400 - Tool call validation failed: attempted to call tool "
+            "'repo_browser.open_file' which was not in request.tools"
+        )
+    )
     assert _format_cli_error(RuntimeError("boom")) == "Error: boom"
+
+
+def test_agent_retries_unregistered_tool_validation_error_with_guidance() -> None:
+    seen_calls: list[list[str]] = []
+
+    class ValidationFailOnceFakeChatModel(ToolReadyFakeChatModel):
+        pending_failures: list[Exception]
+
+        def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+            seen_calls.append([str(getattr(m, "content", "")) for m in messages])
+            if self.pending_failures:
+                raise self.pending_failures.pop(0)
+            yield from super()._stream(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+    session_factory = _create_agent_test_db()
+    fake_llm = ValidationFailOnceFakeChatModel(
+        pending_failures=[
+            RuntimeError(
+                "Error code: 400 - Tool call validation failed: tool call validation failed: "
+                "attempted to call tool 'repo_browser.open_file' which was not in request.tools"
+            )
+        ],
+        messages=iter([AIMessage(content="Customer found via lookup_customer_tool.")]),
+    )
+    agent = build_payment_reminder_agent(
+        model=fake_llm,
+        session_factory=session_factory,
+    )
+    out = io.StringIO()
+    reply, _ = stream_agent_instruction(
+        "hashir ahmad data",
+        agent=agent,
+        stream=out,
+        use_ansi=False,
+    )
+    assert reply == "Customer found via lookup_customer_tool."
+    assert len(seen_calls) == 2
+    assert any("lookup_customer_tool" in part for part in seen_calls[1])
+    assert "lookup_customer_tool" in build_agent_system_prompt()
+    assert "repo_browser" in build_agent_system_prompt()

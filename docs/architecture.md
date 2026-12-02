@@ -94,20 +94,21 @@ flowchart TB
 | `app/agent/tools.py` | `build_agent_tools()`, `DEFAULT_AGENT_TOOLS` | Registers 10 LangChain `@tool` wrappers bound to a configurable `session_factory` and `whatsapp_client`: `lookup_customer_tool`, `get_customer_payments_tool`, `list_payments_tool`, `classify_due_payments_tool(reminder_type, upcoming_days)`, `create_pending_reminders_tool`, `draft_reminder_messages_tool`, `get_reminder_history_tool(include_message=False)`, `get_summary_report_tool`, `record_human_approval_tool(allow_retry_failed)`, and `send_approved_reminders_tool(dry_run, reminder_id, ...)`. |
 | `app/agent/agent.py` | `build_payment_reminder_agent()` | Builds the compiled LangChain `payment_reminder_agent` graph via `create_agent()`. |
 | `app/agent/cli_ui.py` | `configure_terminal()`, `AnsiTheme`, `TerminalSpinner`, `StreamMarkdownRenderer`, `render_banner()`, `render_help_panel()`, `render_status_panel()` | Configures Windows UTF-8 + VT ANSI escape support, threaded spinner animation, incremental Markdown formatting, and CLI status/help views. |
-| `app/agent/executor.py` | `extract_final_reply()`, `run_agent_instruction()`, `stream_agent_instruction()`, `compact_history()`, `_is_parse_failure()`, `_is_rate_limit()`, `_format_cli_error()`, `run_interactive_cli()` | Runs single-turn and interactive streaming CLI sessions (`stream_mode=["messages", "updates"]`), compacts history (`MAX_HISTORY_MESSAGES=8`, `MAX_HISTORY_ENTRY_CHARS=900`, `MAX_HISTORY_TOTAL_CHARS=3200`), automatically retries Groq parse failures once in both single-turn and streaming flows, and handles `/status`, `/help`, `/clear`, and `exit`. |
+| `app/agent/executor.py` | `extract_final_reply()`, `run_agent_instruction()`, `iter_agent_stream_events()`, `stream_agent_instruction()`, `compact_history()`, `_is_parse_failure()`, `_is_rate_limit()`, `_format_cli_error()`, `run_interactive_cli()` | Executes single-turn calls, shared LangChain stream events (`status`, `tool_start`, `tool_done`, `token`, `done`), CLI streaming UI, token compaction (`MAX_HISTORY_MESSAGES=8`, `MAX_HISTORY_ENTRY_CHARS=900`, `MAX_HISTORY_TOTAL_CHARS=3200`), automatic single parse-failure retry, and slash commands (`/status`, `/help`, `/clear`, `exit`). |
 | `app/agent/__init__.py` | Lazy `__getattr__` exports | Exposes agent builders/runners lazily to prevent `runpy` module warnings when running `python -m app.agent.executor`. |
 
-### G. FastAPI Web Service & Render Configuration (`app/main.py`, Root)
+### G. FastAPI Web Service, React Frontend & Render Configuration (`app/main.py`, `frontend/`, Root)
 | File | Key Symbols | Responsibility |
 | :--- | :--- | :--- |
-| `app/main.py` | `create_app()`, `app`, `ensure_database_ready()`, `DraftRemindersRequest`, `ApprovalRequest`, `SendRemindersRequest`, `AgentChatRequest` | Exposes REST endpoints + `/docs` Swagger UI, seeds DB from Excel on startup when empty, serves `/health` for Render, protects operational routes with optional `X-API-Key` (`APP_API_KEY`), and maps rate/parse errors cleanly. |
+| `app/main.py` | `create_app()`, `app`, `ensure_database_ready()`, `DraftRemindersRequest`, `ApprovalRequest`, `SendRemindersRequest`, `AgentChatRequest` | Exposes REST + SSE (`POST /agent/chat/stream`) + `/docs` Swagger UI, seeds DB from Excel on startup when empty, serves `/health`, protects operational routes with optional `X-API-Key` (`APP_API_KEY`), and sets configurable CORS. |
+| `frontend/` | React 19 + Vite + Tailwind v4 SPA | Responsive console (`OverviewPage`, `DueQueuePage`, `RemindersPage`, `CustomersPage`, `AgentChatPage`) featuring live SSE tool step timelines and formatted `MarkdownMessage` financial tables. |
 | `render.yaml` | Render Blueprint | Defines Render Web Service build/start commands (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`), `/health` check, and environment variable placeholders. |
 | `.python-version` | `3.12.10` | Pins the tested Python minor/patch version for Render builds. |
 
 ### H. Verification & Utility Scripts (`tests/`, `data/`, Root)
-- **Automated Test Suite (`tests/` — 29 tests):**
+- **Automated Test Suite (`tests/` — 30 tests):**
   - `tests/test_agent.py` (10 tests: LLM settings, tool approval & single-ID/retry dispatch, `classify_due_payments_tool` filtering, offline graph execution, streaming UI & Markdown rendering, `compact_history`, parse-failure auto-retry & `_format_cli_error`)
-  - `tests/test_api.py` (3 tests: startup Excel seeding + `/health`, `X-API-Key` guard + end-to-end approval/send flow, and `/agent/chat` stub/error handling)
+  - `tests/test_api.py` (4 tests: startup Excel seeding + `/health` + CORS, `X-API-Key` guard + end-to-end approval/send flow, `/agent/chat` error handling, and `/agent/chat/stream` SSE lifecycle events)
   - `tests/test_customer_tools.py` (2 tests: customer/payment queries, reminder classification/creation/approval/reporting)
   - `tests/test_whatsapp.py` (14 test cases: settings normalization, phone validation & rejection, payload building, mocked HTTP send, secret protection, mocked batch dispatch)
 - **Operational Scripts:** `create_tables.py`, `check_tables.py`, `verify_import.py`, `check_reminder_status.py`, `test_message.py`, `test_all_messages.py`, `data/test_connection.py`.

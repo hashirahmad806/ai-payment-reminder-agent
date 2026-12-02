@@ -1,7 +1,9 @@
 from datetime import date, timedelta
+import json
 
 from fastapi.testclient import TestClient
 import httpx
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from pydantic import SecretStr
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -54,6 +56,17 @@ def test_lifespan_seeds_from_excel_and_health_endpoints() -> None:
         customers_res = client.get("/customers")
         assert customers_res.status_code == 200
         assert customers_res.json()["count"] >= 20
+
+        cors_res = client.options(
+            "/customers",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "X-API-Key",
+            },
+        )
+        assert cors_res.status_code == 200
+        assert cors_res.headers.get("access-control-allow-origin") == "*"
 
 
 def test_api_key_protection_and_reminder_workflow() -> None:
@@ -212,3 +225,65 @@ def test_agent_chat_endpoint_handles_replies_and_provider_errors(monkeypatch) ->
     with TestClient(unconfigured_app) as client:
         missing_key = client.post("/agent/chat", json={"instruction": "Hello"})
         assert missing_key.status_code == 503
+
+
+def test_agent_chat_stream_emits_sse_lifecycle_events() -> None:
+    test_engine, session_factory = _make_memory_db()
+
+    class StreamingStubAgent:
+        def stream(self, _inputs, **_kwargs):
+            yield (
+                "messages",
+                (
+                    AIMessageChunk(
+                        content="",
+                        tool_call_chunks=[
+                            {"name": "get_summary_report_tool", "id": "call_1", "index": 0}
+                        ],
+                    ),
+                    {"langgraph_node": "model"},
+                ),
+            )
+            yield (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content='{"total_reminders": 0}',
+                                name="get_summary_report_tool",
+                                tool_call_id="call_1",
+                            )
+                        ]
+                    }
+                },
+            )
+            yield ("messages", (AIMessageChunk(content="**Report**\n\n"), {"langgraph_node": "model"}))
+            yield ("messages", (AIMessageChunk(content="| Item | Count |\n| --- | --- |\n| Reminders | 0 |"), {"langgraph_node": "model"}))
+            yield ("updates", {"model": {"messages": [AIMessage(content="**Report**\n\n| Item | Count |\n| --- | --- |\n| Reminders | 0 |")]}})
+
+    streaming_app = create_app(
+        session_factory=session_factory,
+        target_engine=test_engine,
+        agent=StreamingStubAgent(),
+        seed_from_excel=False,
+        api_key="",
+    )
+
+    with TestClient(streaming_app) as client:
+        with client.stream("POST", "/agent/chat/stream", json={"instruction": "Summary"}) as res:
+            assert res.status_code == 200
+            events = []
+            for line in res.iter_lines():
+                if line.startswith("data: "):
+                    events.append(json.loads(line[6:]))
+
+    event_types = [e["type"] for e in events]
+    assert "status" in event_types
+    assert "tool_start" in event_types
+    assert "tool_done" in event_types
+    assert "token" in event_types
+    assert event_types[-1] == "done"
+    done_event = events[-1]
+    assert done_event["tool_count"] == 1
+    assert "| Item | Count |" in done_event["reply"]

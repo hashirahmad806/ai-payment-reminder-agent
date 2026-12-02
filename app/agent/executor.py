@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 import sys
 import time
 from typing import Any, TextIO
@@ -65,21 +66,55 @@ def run_agent_instruction(
     if thread_id:
         invoke_kwargs["config"] = {"configurable": {"thread_id": thread_id}}
 
+    attempt_messages: list[Any] = list(messages)
     for attempt in range(2):
         try:
-            result = compiled_agent.invoke({"messages": messages}, **invoke_kwargs)
+            result = compiled_agent.invoke({"messages": attempt_messages}, **invoke_kwargs)
             return extract_final_reply(result)
         except Exception as error:
             if attempt == 0 and _is_parse_failure(error):
+                attempt_messages = _build_retry_messages(messages, error)
                 continue
             raise
     return ""
 
 
-def _is_parse_failure(error: Exception) -> bool:
-    """Return True when the provider fails to parse a generated tool call or reply."""
+def _is_unregistered_tool_error(error: Exception) -> bool:
+    """Return True when the LLM attempts to invoke an unregistered or hallucinated tool."""
     lowered = str(error).lower()
-    return "parsing failed" in lowered or "tool_use_failed" in lowered
+    return (
+        "tool call validation failed" in lowered
+        or "not in request.tools" in lowered
+    )
+
+
+def _is_parse_failure(error: Exception) -> bool:
+    """Return True when the provider fails to parse or validate a generated tool call."""
+    lowered = str(error).lower()
+    return (
+        "parsing failed" in lowered
+        or "tool_use_failed" in lowered
+        or _is_unregistered_tool_error(error)
+    )
+
+
+def _build_retry_messages(messages: list[Any], error: Exception) -> list[Any]:
+    """Return a corrective message list so retries avoid repeating invalid tool calls."""
+    retry_messages = list(messages)
+    if _is_unregistered_tool_error(error):
+        retry_messages.insert(
+            0,
+            {
+                "role": "system",
+                "content": (
+                    "Previous attempt failed because an unregistered tool was requested. "
+                    "Use ONLY the registered payment reminder SQL tools such as "
+                    "lookup_customer_tool, get_customer_payments_tool, list_payments_tool, "
+                    "get_reminder_history_tool, or get_summary_report_tool."
+                ),
+            },
+        )
+    return retry_messages
 
 
 def _is_rate_limit(error: Exception) -> bool:
@@ -89,25 +124,16 @@ def _is_rate_limit(error: Exception) -> bool:
     return "413" in text or "rate_limit" in lowered or "tokens per minute" in lowered
 
 
-def stream_agent_instruction(
+def iter_agent_stream_events(
     instruction: str,
     agent: Any = None,
     history: list[dict[str, Any] | BaseMessage] | None = None,
     thread_id: str | None = None,
-    stream: TextIO | None = None,
-    use_ansi: bool | None = None,
-    show_tool_events: bool = True,
-) -> tuple[str, list[Any]]:
-    """Stream agent reasoning status, tool progress, and response tokens in real time."""
+) -> Iterator[dict[str, Any]]:
+    """Yield structured status, tool lifecycle, token, and completion events for a turn."""
     cleaned = instruction.strip()
     if not cleaned:
         raise ValueError("Instruction must not be empty.")
-
-    out = stream or sys.stdout
-    ansi_enabled = configure_terminal(out) if use_ansi is None else use_ansi
-    theme = AnsiTheme(ansi_enabled)
-    spinner = TerminalSpinner(out, theme, enabled=ansi_enabled)
-    renderer = StreamMarkdownRenderer(out, ansi_enabled=ansi_enabled)
 
     compiled_agent = agent or build_payment_reminder_agent()
     messages: list[Any] = list(history) if history else []
@@ -120,93 +146,177 @@ def stream_agent_instruction(
     collected_parts: list[str] = []
     new_messages: list[Any] = []
     tool_starts: dict[str, float] = {}
+    started_tools: set[str] = set()
     tool_count = 0
-    header_printed = False
+    has_tokens = False
     turn_start = time.perf_counter()
 
-    spinner.start("Thinking...")
-    try:
-        for attempt in range(2):
-            try:
-                for mode, data in compiled_agent.stream({"messages": messages}, **stream_kwargs):
-                    if mode == "messages":
-                        chunk, meta = data
-                        if meta.get("langgraph_node") != "model":
+    yield {"type": "status", "stage": "thinking", "label": "Thinking..."}
+
+    attempt_messages: list[Any] = list(messages)
+    for attempt in range(2):
+        try:
+            for mode, data in compiled_agent.stream(
+                {"messages": attempt_messages}, **stream_kwargs
+            ):
+                if mode == "messages":
+                    chunk, meta = data
+                    if meta.get("langgraph_node") != "model":
+                        continue
+
+                    for tc in getattr(chunk, "tool_call_chunks", None) or []:
+                        tool_name = tc.get("name")
+                        if tool_name:
+                            tool_id = tc.get("id") or tool_name
+                            if tool_id not in started_tools:
+                                started_tools.add(tool_id)
+                                tool_starts[tool_id] = time.perf_counter()
+                                yield {
+                                    "type": "tool_start",
+                                    "tool": tool_name,
+                                    "tool_call_id": tool_id,
+                                    "label": f"Running {tool_name}...",
+                                }
+
+                    text_piece = _content_to_text(getattr(chunk, "content", ""))
+                    if text_piece:
+                        has_tokens = True
+                        collected_parts.append(text_piece)
+                        yield {"type": "token", "content": text_piece}
+
+                elif mode == "updates" and isinstance(data, dict):
+                    for node_name, payload in data.items():
+                        if not isinstance(payload, dict):
                             continue
+                        node_msgs = payload.get("messages", [])
+                        new_messages.extend(node_msgs)
 
-                        for tc in getattr(chunk, "tool_call_chunks", None) or []:
-                            tool_name = tc.get("name")
-                            if tool_name:
-                                tool_id = tc.get("id") or tool_name
-                                tool_starts.setdefault(tool_id, time.perf_counter())
-                                spinner.update(f"Running {tool_name}...")
-
-                        text_piece = _content_to_text(getattr(chunk, "content", ""))
-                        if text_piece:
-                            if not header_printed:
-                                spinner.stop()
-                                out.write(
-                                    f"\n{theme.green(theme.bold('Agent'))} {theme.dim('▸')} "
-                                )
-                                out.flush()
-                                header_printed = True
-                            renderer.write(text_piece)
-                            collected_parts.append(text_piece)
-
-                    elif mode == "updates" and isinstance(data, dict):
-                        for node_name, payload in data.items():
-                            if not isinstance(payload, dict):
-                                continue
-                            node_msgs = payload.get("messages", [])
-                            new_messages.extend(node_msgs)
-
-                            if node_name == "tools" and show_tool_events:
-                                spinner.stop()
-                                for msg in node_msgs:
-                                    if isinstance(msg, ToolMessage):
-                                        tool_name = msg.name or "tool"
-                                        start_t = tool_starts.pop(
-                                            msg.tool_call_id or tool_name,
-                                            turn_start,
-                                        )
-                                        elapsed = time.perf_counter() - start_t
-                                        tool_count += 1
-                                        out.write(
-                                            f"\n  {theme.green('✓')} "
-                                            f"{theme.dim(f'{tool_name} ({elapsed:.2f}s)')}"
-                                        )
-                                out.flush()
-                                if not header_printed:
-                                    spinner.start("Composing response...")
-                break
-            except Exception as error:
-                if (
-                    attempt == 0
-                    and not header_printed
-                    and not new_messages
-                    and _is_parse_failure(error)
-                ):
-                    collected_parts.clear()
-                    tool_starts.clear()
-                    tool_count = 0
-                    spinner.update("Retrying response...")
-                    continue
-                raise
-    finally:
-        spinner.stop()
-        renderer.flush()
+                        if node_name == "tools":
+                            for msg in node_msgs:
+                                if isinstance(msg, ToolMessage):
+                                    tool_name = msg.name or "tool"
+                                    start_t = tool_starts.pop(
+                                        msg.tool_call_id or tool_name,
+                                        turn_start,
+                                    )
+                                    elapsed = time.perf_counter() - start_t
+                                    tool_count += 1
+                                    yield {
+                                        "type": "tool_done",
+                                        "tool": tool_name,
+                                        "tool_call_id": msg.tool_call_id or tool_name,
+                                        "elapsed_seconds": round(elapsed, 2),
+                                    }
+                            if not has_tokens:
+                                yield {
+                                    "type": "status",
+                                    "stage": "composing",
+                                    "label": "Composing response...",
+                                }
+            break
+        except Exception as error:
+            if (
+                attempt == 0
+                and not has_tokens
+                and not new_messages
+                and _is_parse_failure(error)
+            ):
+                collected_parts.clear()
+                tool_starts.clear()
+                started_tools.clear()
+                tool_count = 0
+                attempt_messages = _build_retry_messages(messages, error)
+                yield {
+                    "type": "status",
+                    "stage": "retrying",
+                    "label": "Retrying response...",
+                }
+                continue
+            raise
 
     final_text = "".join(collected_parts).strip()
     if not final_text and new_messages:
         final_text = extract_final_reply({"messages": new_messages})
-        if final_text and not header_printed:
-            out.write(f"\n{theme.green(theme.bold('Agent'))} {theme.dim('▸')} ")
-            renderer.write(final_text)
-            renderer.flush()
-            header_printed = True
+        if final_text:
+            yield {"type": "token", "content": final_text}
+
+    total_elapsed = time.perf_counter() - turn_start
+    yield {
+        "type": "done",
+        "reply": final_text,
+        "tool_count": tool_count,
+        "elapsed_seconds": round(total_elapsed, 2),
+        "messages": new_messages,
+    }
+
+
+def stream_agent_instruction(
+    instruction: str,
+    agent: Any = None,
+    history: list[dict[str, Any] | BaseMessage] | None = None,
+    thread_id: str | None = None,
+    stream: TextIO | None = None,
+    use_ansi: bool | None = None,
+    show_tool_events: bool = True,
+) -> tuple[str, list[Any]]:
+    """Stream agent reasoning status, tool progress, and response tokens in real time."""
+    out = stream or sys.stdout
+    ansi_enabled = configure_terminal(out) if use_ansi is None else use_ansi
+    theme = AnsiTheme(ansi_enabled)
+    spinner = TerminalSpinner(out, theme, enabled=ansi_enabled)
+    renderer = StreamMarkdownRenderer(out, ansi_enabled=ansi_enabled)
+
+    header_printed = False
+    final_text = ""
+    new_messages: list[Any] = []
+    tool_count = 0
+    total_elapsed = 0.0
+
+    try:
+        for event in iter_agent_stream_events(
+            instruction,
+            agent=agent,
+            history=history,
+            thread_id=thread_id,
+        ):
+            event_type = event["type"]
+            if event_type == "status":
+                stage = event.get("stage")
+                label = str(event.get("label", "Thinking..."))
+                if stage == "thinking":
+                    spinner.start(label)
+                elif stage == "retrying":
+                    spinner.update(label)
+                elif stage == "composing" and show_tool_events and not header_printed:
+                    spinner.start(label)
+            elif event_type == "tool_start":
+                spinner.update(str(event.get("label", "Running tool...")))
+            elif event_type == "tool_done" and show_tool_events:
+                spinner.stop()
+                tool_name = str(event.get("tool", "tool"))
+                elapsed = float(event.get("elapsed_seconds", 0.0))
+                out.write(
+                    f"\n  {theme.green('✓')} "
+                    f"{theme.dim(f'{tool_name} ({elapsed:.2f}s)')}"
+                )
+                out.flush()
+            elif event_type == "token":
+                if not header_printed:
+                    spinner.stop()
+                    out.write(f"\n{theme.green(theme.bold('Agent'))} {theme.dim('▸')} ")
+                    out.flush()
+                    header_printed = True
+                renderer.write(str(event.get("content", "")))
+            elif event_type == "done":
+                final_text = str(event.get("reply", ""))
+                new_messages = list(event.get("messages", []))
+                tool_count = int(event.get("tool_count", 0))
+                total_elapsed = float(event.get("elapsed_seconds", 0.0))
+    finally:
+        spinner.stop()
+        renderer.flush()
 
     if header_printed:
-        total_elapsed = time.perf_counter() - turn_start
         tool_label = f"{tool_count} tool" if tool_count == 1 else f"{tool_count} tools"
         out.write(f"\n  {theme.dim(f'⏱ {total_elapsed:.1f}s · {tool_label}')}\n")
         out.flush()
@@ -259,6 +369,11 @@ def _format_cli_error(error: Exception) -> str:
         return (
             "Token rate limit reached (Groq on_demand 8,000 TPM). "
             "Wait a few seconds or type /clear to reset context, then retry."
+        )
+    if _is_unregistered_tool_error(error):
+        return (
+            "The model attempted to call an unavailable tool. "
+            "Please rephrase using customer/payment terms (e.g. 'Look up customer Hashir Ahmad and show their payments')."
         )
     if _is_parse_failure(error):
         return (

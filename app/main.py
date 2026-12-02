@@ -1,12 +1,14 @@
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 import hmac
+import json
 import os
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Security, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -19,6 +21,7 @@ from app.agent.executor import (
     _is_parse_failure,
     _is_rate_limit,
     compact_history,
+    iter_agent_stream_events,
     run_agent_instruction,
 )
 from app.config.settings import get_llm_settings, get_whatsapp_settings
@@ -126,7 +129,7 @@ def _config_status_snapshot() -> dict[str, Any]:
 def _parse_cors_origins() -> list[str]:
     raw = os.getenv("CORS_ORIGINS", "").strip()
     if not raw:
-        return []
+        return ["*"]
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
@@ -414,20 +417,13 @@ def create_app(
         """Generate aggregate counts and outstanding amounts across payments and reminders."""
         return generate_reminder_report(session_factory=session_factory)
 
-    @fastapi_app.post(
-        "/agent/chat",
-        tags=["Agent"],
-        dependencies=[Depends(require_api_key)],
-    )
-    def agent_chat(payload: AgentChatRequest) -> dict[str, Any]:
-        """Run a natural-language instruction through the LangChain payment reminder agent."""
+    def _prepare_agent_turn(payload: AgentChatRequest) -> tuple[str, Any, list[dict[str, str]] | None]:
         cleaned = payload.instruction.strip()
         if not cleaned:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Instruction must not be empty.",
             )
-
         try:
             compiled_agent = _get_agent()
         except ValueError as exc:
@@ -435,9 +431,25 @@ def create_app(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(exc),
             ) from exc
+        compacted = compact_history(payload.history) if payload.history else None
+        return cleaned, compiled_agent, compacted
 
+    def _map_agent_error_status(exc: Exception) -> int:
+        if _is_rate_limit(exc):
+            return status.HTTP_429_TOO_MANY_REQUESTS
+        if _is_parse_failure(exc):
+            return status.HTTP_502_BAD_GATEWAY
+        return status.HTTP_500_INTERNAL_SERVER_ERROR
+
+    @fastapi_app.post(
+        "/agent/chat",
+        tags=["Agent"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def agent_chat(payload: AgentChatRequest) -> dict[str, Any]:
+        """Run a natural-language instruction through the LangChain payment reminder agent."""
+        cleaned, compiled_agent, compacted = _prepare_agent_turn(payload)
         try:
-            compacted = compact_history(payload.history) if payload.history else None
             reply = run_agent_instruction(
                 cleaned,
                 agent=compiled_agent,
@@ -446,14 +458,56 @@ def create_app(
             )
             return {"reply": reply}
         except Exception as exc:
-            message = _format_cli_error(exc)
-            if _is_rate_limit(exc):
-                code = status.HTTP_429_TOO_MANY_REQUESTS
-            elif _is_parse_failure(exc):
-                code = status.HTTP_502_BAD_GATEWAY
-            else:
-                code = status.HTTP_500_INTERNAL_SERVER_ERROR
-            raise HTTPException(status_code=code, detail=message) from exc
+            raise HTTPException(
+                status_code=_map_agent_error_status(exc),
+                detail=_format_cli_error(exc),
+            ) from exc
+
+    @fastapi_app.post(
+        "/agent/chat/stream",
+        tags=["Agent"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def agent_chat_stream(payload: AgentChatRequest) -> StreamingResponse:
+        """Stream step-by-step tool lifecycle events and response tokens as Server-Sent Events."""
+        cleaned, compiled_agent, compacted = _prepare_agent_turn(payload)
+
+        def event_stream():
+            try:
+                for event in iter_agent_stream_events(
+                    cleaned,
+                    agent=compiled_agent,
+                    history=compacted,
+                    thread_id=payload.thread_id,
+                ):
+                    payload_item = {
+                        key: value
+                        for key, value in event.items()
+                        if key != "messages"
+                    }
+                    yield f"data: {json.dumps(payload_item, ensure_ascii=False)}\n\n"
+            except Exception as exc:
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "type": "error",
+                            "status": _map_agent_error_status(exc),
+                            "detail": _format_cli_error(exc),
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n\n"
+                )
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     return fastapi_app
 

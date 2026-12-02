@@ -176,6 +176,7 @@ Interactive OpenAPI docs are available at `/docs`.
 - `POST /reminders/send` — Defaults to `dry_run=true`; supports targeting a single `reminder_id` or `template_name`.
 - `GET /reports/summary` — Payment & reminder totals snapshot.
 - `POST /agent/chat` — Single-turn LangChain agent execution with compacted history and automatic parse-error retry.
+- `POST /agent/chat/stream` — Server-Sent Events (`text/event-stream`) emitting live `status`, `tool_start`, `tool_done`, `token`, and `done` events for real-time agent streaming.
 
 ### Render Web Service Configuration
 - **Root Directory:** *(leave blank — commands must execute from repo root)*

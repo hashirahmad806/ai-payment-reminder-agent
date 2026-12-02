@@ -1,0 +1,46 @@
+export function formatPKR(amount: number): string {
+  return `PKR ${Number(amount || 0).toLocaleString('en-PK', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+export function formatPhoneDisplay(raw: string): string {
+  const digits = String(raw || '').replace(/\D+/g, '')
+  if (digits.startsWith('92') && digits.length === 12) {
+    return `+92 ${digits.slice(2, 5)} ${digits.slice(5, 9)} ${digits.slice(9)}`
+  }
+  if (digits.startsWith('03') && digits.length === 11) {
+    return `+92 ${digits.slice(1, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`
+  }
+  return raw || '—'
+}
+
+export function formatShortDate(isoDate: string | null | undefined): string {
+  if (!isoDate) return '—'
+  const parsed = new Date(isoDate.includes('T') ? isoDate : `${isoDate}T00:00:00`)
+  if (Number.isNaN(parsed.getTime())) return isoDate
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+export function formatDateTime(isoDate: string | null | undefined): string {
+  if (!isoDate) return '—'
+  const parsed = new Date(isoDate)
+  if (Number.isNaN(parsed.getTime())) return isoDate
+  return parsed.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+export function formatStatusLabel(value: string): string {
+  return value
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+}
