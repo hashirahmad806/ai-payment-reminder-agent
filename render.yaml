@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: ai-payment-reminder-agent
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_API_VERSION
+        value: v22.0
+      - key: GROQ_API_KEY
+        sync: false
+      - key: MODEL_PROVIDER
+        value: groq
+      - key: MODEL
+        value: openai/gpt-oss-120b
+      # Optional overrides on Render Dashboard -> Environment:
+      # - key: APP_API_KEY        # Require X-API-Key header on API endpoints
+      # - key: DATABASE_URL       # Persistent disk sqlite:///... or PostgreSQL URL
+      # - key: CORS_ORIGINS       # Comma-separated frontend origins
+      # - key: OPENAI_API_KEY     # If using MODEL_PROVIDER=openai

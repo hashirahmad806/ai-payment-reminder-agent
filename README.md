@@ -2,7 +2,7 @@
 
 An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
-> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite connection/ORM models (`app/database/`), customer/payment/reminder/report tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), Groq/OpenAI + WhatsApp configuration (`app/config/`), the streaming LangChain agent CLI (`app/agent/`), and 22 automated tests (`tests/`) are implemented and runnable. Only the APScheduler job runner, repository wrappers, and FastAPI layer remain scaffolded for upcoming implementation.
+> **Current Status:** Excel ingestion/validation (`app/data/`), SQLite/configurable DB ORM models (`app/database/`), customer/payment/reminder/report tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), Groq/OpenAI + WhatsApp configuration (`app/config/`), the streaming LangChain agent CLI (`app/agent/`), the FastAPI web service + Render blueprint (`app/main.py`, `render.yaml`), and 29 automated tests (`tests/`) are implemented and runnable. Only the APScheduler job runner, repository wrappers, and Meta delivery webhook handlers remain scaffolded for upcoming implementation.
 
 ---
 
@@ -68,8 +68,8 @@ stateDiagram-v2
 | `app/integrations/whatsapp/` | Meta WhatsApp Cloud API client and message payloads | Implemented (`client.py`, `templates.py`) |
 | `app/scheduler/` | APScheduler setup and recurring reminder jobs | Scaffold |
 | `app/config/` & `app/utils/` | Environment settings, date helpers, and logging config | Implemented (`settings.py`); Scaffold (`app/utils/`) |
-| `app/main.py` | FastAPI application entry point | Scaffold |
-| `tests/` | Automated unit and integration tests | Implemented (`test_agent.py`, `test_customer_tools.py`, `test_whatsapp.py`) |
+| `app/main.py` | FastAPI web service (`/` & `/health`, customer/payment/reminder/send/agent APIs, startup Excel seeding) | Implemented (`app/main.py`, `render.yaml`, `.python-version`) |
+| `tests/` | Automated unit and integration tests | Implemented (`test_agent.py`, `test_api.py`, `test_customer_tools.py`, `test_whatsapp.py`) |
 
 ---
 
@@ -180,9 +180,21 @@ Preview approved reminders safely (`dry-run` by default), send live, or run the 
 # Send live approved reminders
 .venv\Scripts\python.exe -m app.services.reminder_service --send
 
-# Run unit tests (mocked HTTP, FakeChatModel & in-memory SQLite)
+# Run unit tests (mocked HTTP, FakeChatModel, TestClient & in-memory SQLite)
 .venv\Scripts\python.exe -m pytest -v
+
+# Start FastAPI web service locally (Swagger UI at http://127.0.0.1:8000/docs)
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+### 8. Deploying to Render (Web Service)
+
+1. Push the repository to GitHub (`render.yaml` and `.python-version` are included at the repo root).
+2. In Render **New Web Service**, leave **Root Directory** **blank** (do not set `app/`), set **Build Command** to `pip install -r requirements.txt`, and set **Start Command** to:
+   ```bash
+   uvicorn app.main:app --host 0.0.0.0 --port $PORT
+   ```
+3. Add your secrets under **Environment** (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION=v22.0`, `GROQ_API_KEY`, `MODEL_PROVIDER=groq`, `MODEL=openai/gpt-oss-120b`, and optionally `APP_API_KEY` to protect routes with `X-API-Key`).
 
 ---
 
@@ -242,14 +254,17 @@ ai-payment-reminder-agent/
 ├── docs/
 ├── tests/
 │   ├── test_agent.py
+│   ├── test_api.py
 │   ├── test_customer_tools.py
 │   └── test_whatsapp.py
 ├── .env.example
 ├── .gitignore
+├── .python-version
 ├── check_reminder_status.py
 ├── check_tables.py
 ├── create_tables.py
 ├── LICENSE
+├── render.yaml
 ├── requirements.txt
 ├── test_all_messages.py
 ├── test_message.py

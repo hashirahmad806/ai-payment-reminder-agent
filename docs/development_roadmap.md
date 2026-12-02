@@ -2,16 +2,15 @@
 
 ## 1. Current Delivery Status
 
-The core backend pipeline, Excel validator/importer, SQLite persistence, deterministic domain tools, approval workflow, Meta WhatsApp Cloud API integration, streaming AI agent CLI, and automated unit test suite are **complete and verified**. Only optional expansion modules (repository wrappers, APScheduler cron triggers, FastAPI/webhook endpoints, structured logging helpers, and dedicated tests for those new layers) remain scaffolded as 0-byte placeholders.
+The core backend pipeline, Excel validator/importer, SQLite/env-configurable DB layer, deterministic domain tools, approval workflow, Meta WhatsApp Cloud API integration, streaming AI agent CLI, FastAPI HTTP service (`app/main.py` + `render.yaml`), and automated unit test suite are **complete and verified**. Only optional expansion modules (repository wrappers, APScheduler cron triggers, Meta delivery webhooks, structured logging helpers, and additional module test stubs) remain scaffolded as 0-byte placeholders.
 
 ```mermaid
 flowchart LR
     S1["Stages 1-3: Config, Excel Validation, SQLite ORM (DONE)"] --> S2["Stages 4-6: Domain Tools, Approval, Mock & Live WhatsApp (DONE)"]
-    S2 --> S3["Stages 7-8: Streaming LangChain CLI & 26 Unit Tests (DONE)"]
-    S3 --> S4["Stage 9: Repositories & Typed Schemas (PLANNED)"]
-    S4 --> S5["Stage 10: APScheduler Daily Scan Jobs (PLANNED)"]
-    S5 --> S6["Stage 11: FastAPI & Meta Webhooks (PLANNED)"]
-    S6 --> S7["Stage 12: Loguru Config, Date Utils & Extra Tests (PLANNED)"]
+    S2 --> S3["Stages 7-9: Agent CLI, FastAPI Web Service & 29 Unit Tests (DONE)"]
+    S3 --> S4["Stage 10: Repositories & Typed Schemas (PLANNED)"]
+    S4 --> S5["Stage 11: APScheduler Daily Scan Jobs (PLANNED)"]
+    S5 --> S6["Stage 12: Meta Webhooks, Loguru & Extra Tests (PLANNED)"]
 ```
 
 ---
@@ -27,32 +26,27 @@ flowchart LR
 | **5. Drafting, Approval & Mock Send** | `app/services/{message,approval,mock_whatsapp}_service.py` | Tailored polite PKR reminder drafts, terminal `A`/`R`/`S` approval workflow, and safe offline mock dispatch (`mock_sent`). |
 | **6. Live Meta WhatsApp Cloud API** | `app/integrations/whatsapp/{client,templates}.py`, `app/schemas/reminder.py`, `app/services/reminder_service.py` | Pakistani/E.164 phone normalization, `text` & `template` payloads, `httpx` dispatch with `--send`, `--reminder-id`, `--template`, `--language`, `errors`, and `results` tracking. |
 | **7. Streaming AI Agent & CLI UI** | `app/agent/{agent,llm,prompts,tools,cli_ui,executor}.py`, `app/agent/__init__.py` | Compiled LangChain `create_agent` with 10 registered tools, `reminder_type` filtering, single-ID dispatch, token-safe `compact_history()`, spinner/Markdown ANSI terminal UI, slash commands (`/status`, `/help`, `/clear`), and single automatic retry on Groq parse errors. |
-| **8. Automated Test Suite** | `tests/{test_agent,test_customer_tools,test_whatsapp}.py` | **26 passing tests** (`pytest -v`) using isolated in-memory SQLite, `httpx.MockTransport`, and `ToolReadyFakeChatModel` with zero external API calls. |
+| **8. FastAPI Web Service & Render Config** | `app/main.py`, `render.yaml`, `.python-version`, `app/database/connection.py` | REST endpoints + `/docs` Swagger UI, `/health` Render probe, automatic startup Excel seeding (`ensure_database_ready()`), optional `X-API-Key` guard (`APP_API_KEY`), configurable `DATABASE_URL`/`CORS_ORIGINS`. |
+| **9. Automated Test Suite** | `tests/{test_agent,test_api,test_customer_tools,test_whatsapp}.py` | **29 passing tests** (`pytest -v`) using isolated in-memory SQLite, FastAPI `TestClient`, `httpx.MockTransport`, and `ToolReadyFakeChatModel` with zero external API calls. |
 
 ---
 
 ## 3. Planned Stages (Scaffolded Modules)
 
-### Stage 9 — Repositories, Domain Schemas & Payment Service
+### Stage 10 — Repositories, Domain Schemas & Payment Service
 - **Target files:** `app/database/customer_repository.py`, `app/database/payment_repository.py`, `app/database/reminder_repository.py`, `app/schemas/customer.py`, `app/schemas/payment.py`, `app/services/payment_service.py`.
 - **Goal:** Provide reusable typed repository abstractions, Pydantic request/response schemas for `Customer` and `Payment` API serialization, and payment status mutation workflows (e.g., recording received payments and updating `status = "paid"` + `paid_date`).
 
-### Stage 10 — Automated Scheduling (`APScheduler`)
+### Stage 11 — Automated Scheduling (`APScheduler`)
 - **Target files:** `app/scheduler/scheduler.py`, `app/scheduler/jobs.py` (`apscheduler` already listed in `requirements.txt`).
 - **Goal:**
   - Periodically re-import or sync updated customer/payment records from configured data sources.
   - Roll forward overdue `pending` payment statuses when `due_date < date.today()`.
   - Run `create_reminder_records()` on schedule so newly `upcoming`, `due_today`, and `overdue` invoices enter `pending` automatically without ever bypassing the human approval gate.
 
-### Stage 11 — FastAPI Backend & Meta Delivery Webhooks
-- **Target files:** `app/main.py` (`fastapi` and `uvicorn[standard]` already listed in `requirements.txt`).
+### Stage 12 — Meta Delivery Webhooks, Shared Utilities & Extra Tests
+- **Target files:** `app/main.py` (webhook routes), `app/utils/date_utils.py`, `app/utils/logging_config.py`, `tests/test_excel_reader.py`, `tests/test_payment_service.py`, `tests/test_reminder_service.py`, `LICENSE`.
 - **Goal:**
-  - Expose REST endpoints for customer/payment dashboards, pending reminder review queues, one-click human approval/rejection, and summary analytics (`generate_reminder_report()`).
   - Implement Meta WhatsApp Cloud API webhook verification (`GET`) and status callback handling (`POST`) to persist `delivered` / `read` / async `failed` webhook events against WhatsApp `message_id`s.
   - Requires extending `Reminder` (or adding a `delivery_logs` table) to persist the `wamid` returned by `WhatsAppSendResult.message_id`.
-
-### Stage 12 — Shared Utilities, Logging & Expanded Unit Tests
-- **Target files:** `app/utils/date_utils.py`, `app/utils/logging_config.py`, `tests/test_excel_reader.py`, `tests/test_payment_service.py`, `tests/test_reminder_service.py`, `LICENSE`.
-- **Goal:**
-  - Centralize timezone-aware date/window helpers (`date_utils.py`) and structured `loguru` file/console logging with secret redaction (`logging_config.py`).
-  - Add dedicated test suites covering `excel_reader` / `data_validator` / `importer`, `payment_service`, `reminder_service` CLI parsing, scheduler jobs, and FastAPI endpoints.
+  - Centralize timezone-aware date/window helpers (`date_utils.py`), structured `loguru` logging (`logging_config.py`), and remaining module unit test files.

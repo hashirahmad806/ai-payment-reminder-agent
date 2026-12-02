@@ -65,14 +65,28 @@ def run_agent_instruction(
     if thread_id:
         invoke_kwargs["config"] = {"configurable": {"thread_id": thread_id}}
 
-    result = compiled_agent.invoke({"messages": messages}, **invoke_kwargs)
-    return extract_final_reply(result)
+    for attempt in range(2):
+        try:
+            result = compiled_agent.invoke({"messages": messages}, **invoke_kwargs)
+            return extract_final_reply(result)
+        except Exception as error:
+            if attempt == 0 and _is_parse_failure(error):
+                continue
+            raise
+    return ""
 
 
 def _is_parse_failure(error: Exception) -> bool:
     """Return True when the provider fails to parse a generated tool call or reply."""
     lowered = str(error).lower()
     return "parsing failed" in lowered or "tool_use_failed" in lowered
+
+
+def _is_rate_limit(error: Exception) -> bool:
+    """Return True when an upstream LLM provider rejects a turn due to rate limits."""
+    text = str(error)
+    lowered = text.lower()
+    return "413" in text or "rate_limit" in lowered or "tokens per minute" in lowered
 
 
 def stream_agent_instruction(
@@ -241,9 +255,7 @@ def compact_history(
 
 def _format_cli_error(error: Exception) -> str:
     """Format API or rate-limit errors concisely for terminal users."""
-    text = str(error)
-    lowered = text.lower()
-    if "413" in text or "rate_limit" in lowered or "tokens per minute" in lowered:
+    if _is_rate_limit(error):
         return (
             "Token rate limit reached (Groq on_demand 8,000 TPM). "
             "Wait a few seconds or type /clear to reset context, then retry."
@@ -253,7 +265,7 @@ def _format_cli_error(error: Exception) -> str:
             "Model tool-call formatting failed. "
             "Please state the action and reminder ID explicitly (e.g. 'Approve and send reminder #15')."
         )
-    return f"Error: {text}"
+    return f"Error: {error}"
 
 
 def run_interactive_cli() -> None:

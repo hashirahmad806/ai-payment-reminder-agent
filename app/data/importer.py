@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import sys
 from pathlib import Path
 
@@ -6,19 +7,24 @@ if __package__ in (None, ""):
 
 import pandas as pd
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.data.excel_reader import load_excel_data
 from app.database.connection import SessionLocal
 from app.database.models import Customer, Payment
 
 
-def import_excel_data(file_path: Path | str | None = None) -> tuple[int, int]:
+def import_excel_data(
+    file_path: Path | str | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
+    verbose: bool = True,
+) -> tuple[int, int]:
     """Import customers and payments from Excel into the database, skipping existing IDs."""
     customers_df, payments_df = (
         load_excel_data() if file_path is None else load_excel_data(file_path)
     )
 
-    session = SessionLocal()
+    session = session_factory()
 
     try:
         customer_count = 0
@@ -86,20 +92,22 @@ def import_excel_data(file_path: Path | str | None = None) -> tuple[int, int]:
         total_customers = session.scalar(select(func.count()).select_from(Customer))
         total_payments = session.scalar(select(func.count()).select_from(Payment))
 
-        print("Excel data imported successfully!")
-        print(
-            f"Customers -> New: {customer_count} | "
-            f"Skipped existing: {skipped_customers} | Total in DB: {total_customers}"
-        )
-        print(
-            f"Payments  -> New: {payment_count} | "
-            f"Skipped existing: {skipped_payments} | Total in DB: {total_payments}"
-        )
+        if verbose:
+            print("Excel data imported successfully!")
+            print(
+                f"Customers -> New: {customer_count} | "
+                f"Skipped existing: {skipped_customers} | Total in DB: {total_customers}"
+            )
+            print(
+                f"Payments  -> New: {payment_count} | "
+                f"Skipped existing: {skipped_payments} | Total in DB: {total_payments}"
+            )
         return customer_count, payment_count
 
     except Exception as error:
         session.rollback()
-        print("Import failed:", error)
+        if verbose:
+            print("Import failed:", error)
         raise
 
     finally:

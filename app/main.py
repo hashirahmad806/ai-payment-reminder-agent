@@ -1,0 +1,461 @@
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+import hmac
+import os
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Security, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import APIKeyHeader
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app.agent.agent import build_payment_reminder_agent
+from app.agent.executor import (
+    _format_cli_error,
+    _is_parse_failure,
+    _is_rate_limit,
+    compact_history,
+    run_agent_instruction,
+)
+from app.config.settings import get_llm_settings, get_whatsapp_settings
+from app.data.excel_reader import DEFAULT_WORKBOOK_PATH
+from app.data.importer import import_excel_data
+from app.database.connection import SessionLocal, engine
+from app.database.models import Base, Customer
+from app.integrations.whatsapp.client import WhatsAppClient
+from app.schemas.reminder import ReminderDispatchSummary
+from app.services.reminder_service import send_approved_reminders
+from app.tools.customer_tools import (
+    get_customer_by_id,
+    get_customer_payments,
+    search_customers,
+)
+from app.tools.payment_tools import get_payments_by_status, get_total_outstanding
+from app.tools.reminder_tools import (
+    create_reminder_records,
+    get_payments_needing_reminders,
+    set_reminder_approval_status,
+)
+from app.tools.report_tools import generate_reminder_report, get_reminder_history
+
+VALID_DUE_FILTER_TYPES = {"all", "overdue", "due_today", "upcoming"}
+
+
+class DraftRemindersRequest(BaseModel):
+    """Request body for generating pending reminder drafts."""
+
+    upcoming_days: int = Field(default=3, ge=0, le=90)
+
+
+class ApprovalRequest(BaseModel):
+    """Request body for explicit human approval or rejection of a reminder."""
+
+    decision: Literal["approved", "rejected"]
+    reviewer_confirmed: bool = False
+    allow_retry_failed: bool = False
+
+
+class SendRemindersRequest(BaseModel):
+    """Request body for dispatching approved reminders (dry-run by default)."""
+
+    dry_run: bool = True
+    reminder_id: int | None = None
+    template_name: str | None = None
+    language_code: str = "en_US"
+
+
+class AgentChatRequest(BaseModel):
+    """Request body for running a natural-language turn through the AI agent."""
+
+    instruction: str = Field(..., min_length=1)
+    history: list[dict[str, str]] = Field(default_factory=list)
+    thread_id: str | None = None
+
+
+def ensure_database_ready(
+    target_engine: Engine = engine,
+    session_factory: Callable[[], Session] = SessionLocal,
+    seed_from_excel: bool = True,
+    workbook_path: Path | None = None,
+) -> None:
+    """Create schema tables if missing and seed from Excel when customers is empty."""
+    Base.metadata.create_all(bind=target_engine)
+    if not seed_from_excel:
+        return
+
+    excel_path = workbook_path or DEFAULT_WORKBOOK_PATH
+    if not excel_path.exists():
+        return
+
+    with session_factory() as session:
+        has_customers = session.query(Customer.customer_id).limit(1).first() is not None
+
+    if not has_customers:
+        import_excel_data(
+            file_path=excel_path,
+            session_factory=session_factory,
+            verbose=False,
+        )
+
+
+def _config_status_snapshot() -> dict[str, Any]:
+    """Return non-sensitive readiness indicators for LLM and WhatsApp credentials."""
+    try:
+        llm = get_llm_settings(require_configured=False)
+        llm_ready = llm.is_configured
+        llm_provider = llm.provider
+        llm_model = llm.model
+    except ValueError:
+        llm_ready = False
+        llm_provider = None
+        llm_model = None
+
+    whatsapp = get_whatsapp_settings(require_configured=False)
+    return {
+        "llm_configured": llm_ready,
+        "llm_provider": llm_provider,
+        "llm_model": llm_model,
+        "whatsapp_configured": whatsapp.is_configured,
+    }
+
+
+def _parse_cors_origins() -> list[str]:
+    raw = os.getenv("CORS_ORIGINS", "").strip()
+    if not raw:
+        return []
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+def create_app(
+    session_factory: Callable[[], Session] = SessionLocal,
+    target_engine: Engine = engine,
+    whatsapp_client: WhatsAppClient | None = None,
+    agent: Any = None,
+    seed_from_excel: bool = True,
+    workbook_path: Path | None = None,
+    api_key: str | None = None,
+) -> FastAPI:
+    """Build the FastAPI application wired to configurable DB, agent, and WhatsApp clients."""
+    api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+    cached_agent: dict[str, Any] = {"instance": agent}
+
+    def _resolved_api_key() -> str:
+        if api_key is not None:
+            return api_key.strip()
+        return os.getenv("APP_API_KEY", "").strip()
+
+    def require_api_key(
+        provided_key: str | None = Security(api_key_header),
+    ) -> None:
+        expected = _resolved_api_key()
+        if not expected:
+            return
+        if not provided_key or not hmac.compare_digest(provided_key, expected):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing X-API-Key header.",
+            )
+
+    def _get_agent() -> Any:
+        if cached_agent["instance"] is None:
+            cached_agent["instance"] = build_payment_reminder_agent(
+                session_factory=session_factory,
+                whatsapp_client=whatsapp_client,
+            )
+        return cached_agent["instance"]
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        ensure_database_ready(
+            target_engine=target_engine,
+            session_factory=session_factory,
+            seed_from_excel=seed_from_excel,
+            workbook_path=workbook_path,
+        )
+        yield
+
+    fastapi_app = FastAPI(
+        title="AI WhatsApp Payment Reminder Agent",
+        description=(
+            "FastAPI service for invoice reminder tracking, human-approved WhatsApp dispatch, "
+            "and LangChain AI agent operations."
+        ),
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+
+    cors_origins = _parse_cors_origins()
+    if cors_origins:
+        fastapi_app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials="*" not in cors_origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+    @fastapi_app.get("/", tags=["System"])
+    def root() -> dict[str, Any]:
+        """Return service metadata and non-sensitive configuration status."""
+        return {
+            "service": "AI WhatsApp Payment Reminder Agent",
+            "status": "ok",
+            "docs": "/docs",
+            "health": "/health",
+            "api_key_protected": bool(_resolved_api_key()),
+            **_config_status_snapshot(),
+        }
+
+    @fastapi_app.get("/health", tags=["System"])
+    def health() -> dict[str, Any]:
+        """Verify database connectivity and configuration readiness for Render health checks."""
+        try:
+            with session_factory() as session:
+                session.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Database health check failed: {exc}",
+            ) from exc
+
+        return {
+            "status": "healthy",
+            "database": "ok",
+            **_config_status_snapshot(),
+        }
+
+    @fastapi_app.get(
+        "/customers",
+        tags=["Customers"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def list_or_search_customers(q: str = "") -> dict[str, Any]:
+        """List all customers or filter by customer_id, full_name, phone, or email."""
+        matches = search_customers(q, session_factory=session_factory)
+        return {"query": q, "count": len(matches), "customers": matches}
+
+    @fastapi_app.get(
+        "/customers/{customer_id}/payments",
+        tags=["Customers"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def customer_payments(customer_id: str) -> dict[str, Any]:
+        """Retrieve customer profile details and associated payment records."""
+        customer = get_customer_by_id(customer_id, session_factory=session_factory)
+        if customer is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Customer {customer_id!r} was not found.",
+            )
+        payments = get_customer_payments(customer_id, session_factory=session_factory)
+        return {"customer": customer, "count": len(payments), "payments": payments}
+
+    @fastapi_app.get(
+        "/payments",
+        tags=["Payments"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def list_payments(payment_status: str = Query(default="all", alias="status")) -> dict[str, Any]:
+        """List payments filtered by status ('all', 'pending', 'overdue', or 'paid')."""
+        try:
+            items = get_payments_by_status(payment_status, session_factory=session_factory)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+        outstanding = get_total_outstanding(session_factory=session_factory)
+        return {
+            "status": payment_status,
+            "count": len(items),
+            "total_outstanding_amount": outstanding,
+            "payments": items,
+        }
+
+    @fastapi_app.get(
+        "/payments/due",
+        tags=["Payments"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def list_due_payments(
+        reminder_type: str = "all",
+        upcoming_days: int = Query(default=3, ge=0, le=90),
+    ) -> dict[str, Any]:
+        """Classify unpaid payments into overdue, due_today, or upcoming categories."""
+        normalized = reminder_type.strip().lower() if reminder_type else "all"
+        if normalized not in VALID_DUE_FILTER_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Invalid reminder_type {reminder_type!r}. "
+                    "Expected 'all', 'overdue', 'due_today', or 'upcoming'."
+                ),
+            )
+
+        items = get_payments_needing_reminders(
+            upcoming_days=upcoming_days,
+            session_factory=session_factory,
+        )
+        if normalized != "all":
+            items = [item for item in items if item["reminder_type"] == normalized]
+        return {
+            "reminder_type": normalized,
+            "count": len(items),
+            "eligible_payments": items,
+        }
+
+    @fastapi_app.post(
+        "/reminders/drafts",
+        tags=["Reminders"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def create_draft_reminders(payload: DraftRemindersRequest) -> dict[str, int]:
+        """Create pending reminder records for eligible payments without duplicating."""
+        return create_reminder_records(
+            upcoming_days=payload.upcoming_days,
+            verbose=False,
+            session_factory=session_factory,
+        )
+
+    @fastapi_app.get(
+        "/reminders",
+        tags=["Reminders"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def list_reminders(
+        reminder_status: str = Query(default="all", alias="status"),
+        customer_id: str | None = None,
+        limit: int = Query(default=50, ge=1, le=200),
+        include_message: bool = True,
+    ) -> dict[str, Any]:
+        """Retrieve reminder records filtered by status or customer_id."""
+        items = get_reminder_history(
+            status=reminder_status,
+            customer_id=customer_id,
+            limit=limit,
+            include_message=include_message,
+            session_factory=session_factory,
+        )
+        return {"status": reminder_status, "count": len(items), "reminders": items}
+
+    @fastapi_app.post(
+        "/reminders/{reminder_id}/approval",
+        tags=["Reminders"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def record_reminder_approval(
+        reminder_id: int,
+        payload: ApprovalRequest,
+    ) -> dict[str, Any]:
+        """Record an explicit human approval or rejection for a reminder."""
+        if not payload.reviewer_confirmed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Explicit human confirmation (reviewer_confirmed=true) is required "
+                    "before approving or rejecting a reminder."
+                ),
+            )
+        try:
+            return set_reminder_approval_status(
+                reminder_id=reminder_id,
+                decision=payload.decision,
+                allow_retry_failed=payload.allow_retry_failed,
+                session_factory=session_factory,
+            )
+        except ValueError as exc:
+            detail = str(exc)
+            code = (
+                status.HTTP_404_NOT_FOUND
+                if "was not found" in detail
+                else status.HTTP_400_BAD_REQUEST
+            )
+            raise HTTPException(status_code=code, detail=detail) from exc
+
+    @fastapi_app.post(
+        "/reminders/send",
+        tags=["Reminders"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def dispatch_reminders(payload: SendRemindersRequest) -> dict[str, Any]:
+        """Dispatch approved reminders (or one reminder_id) via WhatsApp Cloud API."""
+        try:
+            summary: ReminderDispatchSummary = send_approved_reminders(
+                dry_run=payload.dry_run,
+                template_name=payload.template_name,
+                language_code=payload.language_code,
+                reminder_id=payload.reminder_id,
+                verbose=False,
+                client=whatsapp_client,
+                session_factory=session_factory,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+
+        return {
+            "dry_run": payload.dry_run,
+            **summary.model_dump(),
+        }
+
+    @fastapi_app.get(
+        "/reports/summary",
+        tags=["Reports"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def summary_report() -> dict[str, Any]:
+        """Generate aggregate counts and outstanding amounts across payments and reminders."""
+        return generate_reminder_report(session_factory=session_factory)
+
+    @fastapi_app.post(
+        "/agent/chat",
+        tags=["Agent"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def agent_chat(payload: AgentChatRequest) -> dict[str, Any]:
+        """Run a natural-language instruction through the LangChain payment reminder agent."""
+        cleaned = payload.instruction.strip()
+        if not cleaned:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Instruction must not be empty.",
+            )
+
+        try:
+            compiled_agent = _get_agent()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+
+        try:
+            compacted = compact_history(payload.history) if payload.history else None
+            reply = run_agent_instruction(
+                cleaned,
+                agent=compiled_agent,
+                history=compacted,
+                thread_id=payload.thread_id,
+            )
+            return {"reply": reply}
+        except Exception as exc:
+            message = _format_cli_error(exc)
+            if _is_rate_limit(exc):
+                code = status.HTTP_429_TOO_MANY_REQUESTS
+            elif _is_parse_failure(exc):
+                code = status.HTTP_502_BAD_GATEWAY
+            else:
+                code = status.HTTP_500_INTERNAL_SERVER_ERROR
+            raise HTTPException(status_code=code, detail=message) from exc
+
+    return fastapi_app
+
+
+app = create_app()

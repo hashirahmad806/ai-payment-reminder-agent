@@ -4,15 +4,20 @@
 
 The **AI Payment Reminder Agent** separates natural-language reasoning from deterministic business logic, database persistence, human approval enforcement, and WhatsApp delivery:
 
-1. **AI Orchestration Layer (`app/agent/`)** — Uses LangChain (`create_agent`) backed by Groq or OpenAI (`ChatOpenAI`), a policy-enforcing system prompt (`SYSTEM_PROMPT`), token-bounded conversation compaction (`compact_history()`), automatic single-turn retry on provider tool-call parse failures, and a real-time streaming terminal UI (`cli_ui.py` + `executor.py`).
-2. **Deterministic Tool Layer (`app/tools/`)** — Exposes verified Python functions for customer lookups, payment queries, date-based reminder classification, duplicate-safe reminder creation, approval transitions, and lifecycle reporting.
-3. **Business Services & Integrations (`app/services/`, `app/integrations/whatsapp/`)** — Handles polite message drafting, interactive approval, mock WhatsApp simulation, and live Meta WhatsApp Cloud API delivery over `httpx`.
-4. **Data Ingestion & Persistence (`app/data/`, `app/database/`)** — Loads and validates two-sheet Excel workbooks (`Customers`, `Payments`) with `pandas`/`openpyxl` and persists relational state in SQLite (`data/payment_reminder.db`) via SQLAlchemy 2 ORM models.
-5. **Configuration & Schemas (`app/config/`, `app/schemas/`)** — Loads `.env` credentials safely (`SecretStr`) and validates dispatch payloads and summaries with Pydantic v2.
+1. **AI Orchestration Layer (`app/agent/`)** — Uses LangChain (`create_agent`) backed by Groq or OpenAI (`ChatOpenAI`), a policy-enforcing system prompt (`SYSTEM_PROMPT`), token-bounded conversation compaction (`compact_history()`), automatic single-turn retry on provider parse failures, and both a real-time streaming terminal UI (`cli_ui.py` + `executor.py`) and HTTP access via FastAPI.
+2. **Web Service & Deployment Layer (`app/main.py`, `render.yaml`, `.python-version`)** — Exposes REST + Swagger UI endpoints over FastAPI/Uvicorn (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`), runs `ensure_database_ready()` on startup (table creation + idempotent Excel seed when empty), serves `/health` for Render, and enforces optional `X-API-Key` (`APP_API_KEY`) authentication.
+3. **Deterministic Tool Layer (`app/tools/`)** — Exposes verified Python functions for customer lookups, payment queries, date-based reminder classification, duplicate-safe reminder creation, approval transitions, and lifecycle reporting.
+4. **Business Services & Integrations (`app/services/`, `app/integrations/whatsapp/`)** — Handles polite message drafting, interactive approval, mock WhatsApp simulation, and live Meta WhatsApp Cloud API delivery over `httpx`.
+5. **Data Ingestion & Persistence (`app/data/`, `app/database/`)** — Loads and validates two-sheet Excel workbooks (`Customers`, `Payments`) with `pandas`/`openpyxl` and persists relational state in SQLite (`data/payment_reminder.db`, or optional `DATABASE_URL`) via SQLAlchemy 2 ORM models.
+6. **Configuration & Schemas (`app/config/`, `app/schemas/`)** — Loads `.env` credentials safely (`SecretStr`) and validates dispatch payloads and summaries with Pydantic v2.
 
 ```mermaid
 flowchart TB
-    User["Operator / Reviewer (Streaming Terminal UI)"] --> Executor["app/agent/executor.py & cli_ui.py"]
+    User["Operator / HTTP Client"] --> Executor["app/agent/executor.py & cli_ui.py"]
+    User --> FastAPI["app/main.py (FastAPI + Uvicorn)"]
+    FastAPI --> Agent
+    FastAPI --> DomainTools
+    FastAPI --> ReminderSvc
     Executor --> Agent["app/agent/agent.py (LangChain create_agent)"]
     Agent --> LLM["app/agent/llm.py (Groq / OpenAI via ChatOpenAI)"]
     Agent --> Prompt["app/agent/prompts.py (SYSTEM_PROMPT + Current Date)"]
@@ -51,13 +56,13 @@ flowchart TB
 | :--- | :--- | :--- |
 | `app/data/excel_reader.py` | `DEFAULT_WORKBOOK_PATH`, `load_excel_data()` | Validates workbook existence and non-zero size, then reads `Customers` (`phone` preserved as `"string"` dtype) and `Payments` sheets from `data/sample_customers.xlsx`. |
 | `app/data/data_validator.py` | `validate_all()`, `check_missing_values()`, `check_duplicate_ids()`, `validate_phone_numbers()`, `validate_emails()`, `validate_payment_amounts()`, `validate_payment_dates()`, `validate_payment_status()`, `validate_customer_references()` | Runs 10 DataFrame integrity checks across customer and payment sheets before import. |
-| `app/data/importer.py` | `import_excel_data()` | Imports `Customers` (flushing first) and `Payments` into SQLite while skipping existing DB primary keys and in-batch duplicate IDs. |
+| `app/data/importer.py` | `import_excel_data()` | Imports `Customers` (flushing first) and `Payments` into DB (accepting `session_factory` and `verbose`) while skipping existing primary keys and in-batch duplicate IDs. |
 | `app/data/test_validation.py` | `main()` | Standalone CLI runner that prints all 10 validation checks on the sample workbook. |
 
 ### C. Database & Schemas (`app/database/`, `app/schemas/`)
 | File | Key Symbols | Responsibility |
 | :--- | :--- | :--- |
-| `app/database/connection.py` | `BASE_DIR`, `DATABASE_DIR`, `DATABASE_PATH`, `DATABASE_URL`, `engine`, `SessionLocal`, `enable_foreign_keys()` | Configures SQLite (`data/payment_reminder.db` with `check_same_thread=False`), enforces `PRAGMA foreign_keys=ON` on connect, and exposes `SessionLocal` (`autoflush=False`, `autocommit=False`, `expire_on_commit=False`). |
+| `app/database/connection.py` | `BASE_DIR`, `DATABASE_DIR`, `DATABASE_PATH`, `DATABASE_URL`, `engine`, `SessionLocal`, `enable_foreign_keys()` | Resolves optional `DATABASE_URL` env var (defaulting to SQLite `data/payment_reminder.db`), normalizes `postgres://`, applies SQLite `check_same_thread=False` + `PRAGMA foreign_keys=ON`, and exposes `SessionLocal`. |
 | `app/database/models.py` | `Base`, `Customer`, `Payment`, `Reminder` | Defines ORM tables: `customers`, `payments` (`CHECK amount > 0`, `CHECK status IN ('pending', 'paid', 'overdue')`), and `reminders` (`UniqueConstraint('payment_id', 'reminder_type')`). |
 | `app/schemas/reminder.py` | `ReminderMessagePayload`, `WhatsAppSendResult`, `ReminderDispatchSummary` | Pydantic v2 contracts for prepared reminder payloads, Meta send results (`success`, `recipient`, `message_id`, `raw_response`), and dispatch summaries (`total`, `sent`, `failed`, `errors`, `results`). |
 
@@ -89,12 +94,20 @@ flowchart TB
 | `app/agent/tools.py` | `build_agent_tools()`, `DEFAULT_AGENT_TOOLS` | Registers 10 LangChain `@tool` wrappers bound to a configurable `session_factory` and `whatsapp_client`: `lookup_customer_tool`, `get_customer_payments_tool`, `list_payments_tool`, `classify_due_payments_tool(reminder_type, upcoming_days)`, `create_pending_reminders_tool`, `draft_reminder_messages_tool`, `get_reminder_history_tool(include_message=False)`, `get_summary_report_tool`, `record_human_approval_tool(allow_retry_failed)`, and `send_approved_reminders_tool(dry_run, reminder_id, ...)`. |
 | `app/agent/agent.py` | `build_payment_reminder_agent()` | Builds the compiled LangChain `payment_reminder_agent` graph via `create_agent()`. |
 | `app/agent/cli_ui.py` | `configure_terminal()`, `AnsiTheme`, `TerminalSpinner`, `StreamMarkdownRenderer`, `render_banner()`, `render_help_panel()`, `render_status_panel()` | Configures Windows UTF-8 + VT ANSI escape support, threaded spinner animation, incremental Markdown formatting, and CLI status/help views. |
-| `app/agent/executor.py` | `extract_final_reply()`, `run_agent_instruction()`, `stream_agent_instruction()`, `compact_history()`, `_is_parse_failure()`, `_format_cli_error()`, `run_interactive_cli()` | Runs single-turn and interactive streaming CLI sessions (`stream_mode=["messages", "updates"]`), compacts history (`MAX_HISTORY_MESSAGES=8`, `MAX_HISTORY_ENTRY_CHARS=900`, `MAX_HISTORY_TOTAL_CHARS=3200`), automatically retries pre-output Groq parse failures once, and handles `/status`, `/help`, `/clear`, and `exit`. |
+| `app/agent/executor.py` | `extract_final_reply()`, `run_agent_instruction()`, `stream_agent_instruction()`, `compact_history()`, `_is_parse_failure()`, `_is_rate_limit()`, `_format_cli_error()`, `run_interactive_cli()` | Runs single-turn and interactive streaming CLI sessions (`stream_mode=["messages", "updates"]`), compacts history (`MAX_HISTORY_MESSAGES=8`, `MAX_HISTORY_ENTRY_CHARS=900`, `MAX_HISTORY_TOTAL_CHARS=3200`), automatically retries Groq parse failures once in both single-turn and streaming flows, and handles `/status`, `/help`, `/clear`, and `exit`. |
 | `app/agent/__init__.py` | Lazy `__getattr__` exports | Exposes agent builders/runners lazily to prevent `runpy` module warnings when running `python -m app.agent.executor`. |
 
-### G. Verification & Utility Scripts (`tests/`, `data/`, Root)
-- **Automated Test Suite (`tests/`):**
+### G. FastAPI Web Service & Render Configuration (`app/main.py`, Root)
+| File | Key Symbols | Responsibility |
+| :--- | :--- | :--- |
+| `app/main.py` | `create_app()`, `app`, `ensure_database_ready()`, `DraftRemindersRequest`, `ApprovalRequest`, `SendRemindersRequest`, `AgentChatRequest` | Exposes REST endpoints + `/docs` Swagger UI, seeds DB from Excel on startup when empty, serves `/health` for Render, protects operational routes with optional `X-API-Key` (`APP_API_KEY`), and maps rate/parse errors cleanly. |
+| `render.yaml` | Render Blueprint | Defines Render Web Service build/start commands (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`), `/health` check, and environment variable placeholders. |
+| `.python-version` | `3.12.10` | Pins the tested Python minor/patch version for Render builds. |
+
+### H. Verification & Utility Scripts (`tests/`, `data/`, Root)
+- **Automated Test Suite (`tests/` — 29 tests):**
   - `tests/test_agent.py` (10 tests: LLM settings, tool approval & single-ID/retry dispatch, `classify_due_payments_tool` filtering, offline graph execution, streaming UI & Markdown rendering, `compact_history`, parse-failure auto-retry & `_format_cli_error`)
+  - `tests/test_api.py` (3 tests: startup Excel seeding + `/health`, `X-API-Key` guard + end-to-end approval/send flow, and `/agent/chat` stub/error handling)
   - `tests/test_customer_tools.py` (2 tests: customer/payment queries, reminder classification/creation/approval/reporting)
   - `tests/test_whatsapp.py` (14 test cases: settings normalization, phone validation & rejection, payload building, mocked HTTP send, secret protection, mocked batch dispatch)
 - **Operational Scripts:** `create_tables.py`, `check_tables.py`, `verify_import.py`, `check_reminder_status.py`, `test_message.py`, `test_all_messages.py`, `data/test_connection.py`.
@@ -129,8 +142,8 @@ Key architectural invariants enforced by code:
 
 ## 4. Planned Scaffold Modules
 
-The following 0-byte placeholder files exist in the repository for upcoming expansion stages (detailed in [development_roadmap.md](development_roadmap.md)):
+The following 0-byte placeholder files (and webhook handlers) remain available for upcoming expansion stages (detailed in [development_roadmap.md](development_roadmap.md)):
 - **Scheduler (`app/scheduler/`):** `scheduler.py`, `jobs.py` (APScheduler automated reminder scan jobs).
-- **Web API (`app/main.py`):** FastAPI endpoints for a web dashboard and Meta WhatsApp delivery webhooks (`delivered` / `read` updates).
+- **Meta Webhooks (`app/main.py`):** Future Meta WhatsApp webhook endpoints for asynchronous `delivered` / `read` status updates.
 - **Repositories, Schemas, Services & Utilities:** `app/database/{customer,payment,reminder}_repository.py`, `app/schemas/{customer,payment}.py`, `app/services/payment_service.py`, `app/utils/{date_utils,logging_config}.py`.
 - **Dedicated Test Stubs:** `tests/test_excel_reader.py`, `tests/test_payment_service.py`, `tests/test_reminder_service.py`.

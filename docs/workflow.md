@@ -155,3 +155,32 @@ sequenceDiagram
 3. **Inspect pending drafts before deciding:** `"Show pending drafts"` -> calls `draft_reminder_messages_tool()`.
 4. **Approve & send one targeted reminder:** `"Approve and send reminder #15"` -> calls `record_human_approval_tool(reminder_id=15, decision="approved", reviewer_confirmed=True)` followed by `send_approved_reminders_tool(dry_run=False, reminder_id=15)`.
 5. **Retry a failed reminder after fixing `.env`:** `"Re-approve reminder #15 for retry and send only reminder #15"` -> sets `allow_retry_failed=True` and dispatches only `#15`.
+
+---
+
+## 4. FastAPI Web Service & Render Deployment Workflow (`app/main.py`)
+
+Run locally with Uvicorn:
+```powershell
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+Interactive OpenAPI docs are available at `/docs`.
+
+### Exposed Endpoints
+- `GET /` — Public service metadata & non-sensitive config status.
+- `GET /health` — Render health check verifying database connectivity (`SELECT 1`).
+- `GET /customers`, `GET /customers/{customer_id}/payments` — Search customers & inspect payment records.
+- `GET /payments`, `GET /payments/due` — Filter payments or classify `overdue` / `due_today` / `upcoming`.
+- `POST /reminders/drafts`, `GET /reminders` — Create pending drafts idempotently and view history.
+- `POST /reminders/{reminder_id}/approval` — Enforce `reviewer_confirmed=true` and optional `allow_retry_failed=true`.
+- `POST /reminders/send` — Defaults to `dry_run=true`; supports targeting a single `reminder_id` or `template_name`.
+- `GET /reports/summary` — Payment & reminder totals snapshot.
+- `POST /agent/chat` — Single-turn LangChain agent execution with compacted history and automatic parse-error retry.
+
+### Render Web Service Configuration
+- **Root Directory:** *(leave blank — commands must execute from repo root)*
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path:** `/health`
+- **Environment Variables:** `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`, `GROQ_API_KEY` (or `OPENAI_API_KEY`), `MODEL_PROVIDER`, `MODEL`, plus optional `APP_API_KEY` (`X-API-Key` header protection), `DATABASE_URL`, and `CORS_ORIGINS`.
+- On startup, `ensure_database_ready()` creates missing tables and seeds `customers`/`payments` from `data/sample_customers.xlsx` automatically when empty (useful on ephemeral Render Free filesystems).
