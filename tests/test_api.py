@@ -460,3 +460,126 @@ def test_ensure_database_ready_migrates_legacy_reminders_table() -> None:
     ensure_database_ready(target_engine=legacy_engine, seed_from_excel=False)
     col_names = {col["name"] for col in inspect(legacy_engine).get_columns("reminders")}
     assert {"whatsapp_message_id", "delivery_status", "failure_reason"}.issubset(col_names)
+
+
+def test_whatsapp_status_endpoint_and_retry_unconfirmed_approval(monkeypatch) -> None:
+    test_engine, session_factory = _make_memory_db()
+    monkeypatch.setenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
+    monkeypatch.setenv("WHATSAPP_DEFAULT_TEMPLATE_NAME", "")
+
+    with session_factory() as session:
+        session.add(Customer(customer_id="C022", full_name="Awais Ahmad", phone="+923294222504", email=None))
+        session.add(
+            Payment(
+                payment_id="P022",
+                customer_id="C022",
+                invoice_number="INV-2026-022",
+                amount=20000.0,
+                currency="PKR",
+                due_date=date.today() + timedelta(days=1),
+                status="pending",
+            )
+        )
+        session.add_all(
+            [
+                Reminder(
+                    customer_id="C022",
+                    payment_id="P022",
+                    reminder_type="upcoming",
+                    status="sent",
+                    whatsapp_message_id="wamid.stuck1",
+                    delivery_status="accepted",
+                ),
+                Reminder(
+                    customer_id="C022",
+                    payment_id="P022",
+                    reminder_type="due_today",
+                    status="sent",
+                    whatsapp_message_id="wamid.deliv2",
+                    delivery_status="delivered",
+                ),
+            ]
+        )
+        session.commit()
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        if "/message_templates" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"data": [{"name": "hello_world", "status": "APPROVED", "language": "en_US", "category": "UTILITY", "components": []}]},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "1453181304549741",
+                "display_phone_number": "+1 555-169-1116",
+                "verified_name": "Test Number",
+                "health_status": {
+                    "can_send_message": "BLOCKED",
+                    "entities": [
+                        {
+                            "entity_type": "WABA",
+                            "id": "2231449417718160",
+                            "can_send_message": "BLOCKED",
+                            "errors": [{"error_code": 141006, "error_description": "Payment method error"}],
+                        },
+                        {
+                            "entity_type": "APP",
+                            "id": "2115067172468507",
+                            "additional_info": ["Your app is not subscribed to the message webhook."],
+                        },
+                    ],
+                },
+            },
+        )
+
+    wa_client = WhatsAppClient(
+        settings=WhatsAppSettings(
+            access_token=SecretStr("wa-secret"),
+            phone_number_id="1453181304549741",
+            api_version="v27.0",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_handler)),
+    )
+
+    test_app = create_app(
+        session_factory=session_factory,
+        target_engine=test_engine,
+        whatsapp_client=wa_client,
+        seed_from_excel=False,
+        api_key="",
+    )
+
+    with TestClient(test_app) as client:
+        status_res = client.get("/whatsapp/status")
+        assert status_res.status_code == 200
+        diag = status_res.json()
+        assert diag["can_send_message"] == "BLOCKED"
+        assert diag["is_test_number"] is True
+        assert diag["meta_webhook_subscribed"] is False
+        assert diag["blockers"][0]["error_code"] == 141006
+        assert diag["templates"][0]["name"] == "hello_world"
+
+        # Unconfirmed sent reminder #1 can be re-approved when allow_retry_unconfirmed=True
+        retry_ok = client.post(
+            "/reminders/1/approval",
+            json={
+                "decision": "approved",
+                "reviewer_confirmed": True,
+                "allow_retry_unconfirmed": True,
+            },
+        )
+        assert retry_ok.status_code == 200
+        assert retry_ok.json()["status"] == "approved"
+        assert retry_ok.json()["delivery_status"] is None
+
+        # Webhook-confirmed delivered reminder #2 cannot be re-queued
+        retry_blocked = client.post(
+            "/reminders/2/approval",
+            json={
+                "decision": "approved",
+                "reviewer_confirmed": True,
+                "allow_retry_unconfirmed": True,
+            },
+        )
+        assert retry_blocked.status_code == 400

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database.connection import SessionLocal
 from app.integrations.whatsapp.client import WhatsAppClient
 from app.services.reminder_service import send_approved_reminders
+from app.services.whatsapp_diagnostics import get_whatsapp_diagnostics
 from app.tools.customer_tools import get_customer_payments, search_customers
 from app.tools.payment_tools import get_payments_by_status, get_total_outstanding
 from app.tools.reminder_tools import (
@@ -128,15 +129,26 @@ def build_agent_tools(
         return generate_reminder_report(session_factory=session_factory)
 
     @tool
+    def check_whatsapp_status_tool(include_live: bool = True) -> dict[str, Any]:
+        """Inspect live Meta WhatsApp Cloud API health_status, account blockers (e.g. 141006), webhooks, and approved templates."""
+        return get_whatsapp_diagnostics(
+            client=whatsapp_client,
+            include_live_check=include_live,
+            include_templates=True,
+        )
+
+    @tool
     def record_human_approval_tool(
         reminder_id: int,
         decision: str,
         reviewer_confirmed: bool = False,
         allow_retry_failed: bool = False,
+        allow_retry_unconfirmed: bool = False,
     ) -> dict[str, Any]:
         """Record an explicit human decision ('approved' or 'rejected') for a pending reminder.
 
-        Set allow_retry_failed=True only when the user explicitly confirms retrying a failed reminder.
+        Set allow_retry_failed=True only when retrying a failed reminder, or
+        allow_retry_unconfirmed=True when re-queuing a sent reminder whose delivery was never confirmed.
         """
         if not reviewer_confirmed:
             return {
@@ -150,6 +162,7 @@ def build_agent_tools(
                 reminder_id=reminder_id,
                 decision=decision,
                 allow_retry_failed=allow_retry_failed,
+                allow_retry_unconfirmed=allow_retry_unconfirmed,
                 session_factory=session_factory,
             )
         except ValueError as exc:
@@ -162,7 +175,10 @@ def build_agent_tools(
         template_name: str | None = None,
         language_code: str = "en_US",
     ) -> dict[str, Any]:
-        """Dispatch approved reminders via WhatsApp. Set reminder_id to target only one approved reminder."""
+        """Dispatch approved reminders via WhatsApp. Set reminder_id to target only one approved reminder.
+
+        Prefer specifying an approved template_name (for example from check_whatsapp_status_tool) for outbound reminders.
+        """
         try:
             summary = send_approved_reminders(
                 dry_run=dry_run,
@@ -173,7 +189,7 @@ def build_agent_tools(
                 client=whatsapp_client,
                 session_factory=session_factory,
             )
-            return {
+            payload: dict[str, Any] = {
                 "dry_run": dry_run,
                 "total": summary.total,
                 "sent": summary.sent,
@@ -181,6 +197,13 @@ def build_agent_tools(
                 "errors": summary.errors,
                 "results": summary.results,
             }
+            if not dry_run and summary.total > 0 and summary.sent > 0:
+                payload["delivery_confirmed"] = False
+                payload["delivery_summary_note"] = (
+                    f"{summary.sent} reminder(s) were ONLY accepted/queued by Meta Cloud API "
+                    "(delivery to the customer's WhatsApp phone is NOT confirmed yet until Meta webhook delivers 'delivered')."
+                )
+            return payload
         except Exception as exc:
             return {"error": str(exc)}
 
@@ -193,6 +216,7 @@ def build_agent_tools(
         draft_reminder_messages_tool,
         get_reminder_history_tool,
         get_summary_report_tool,
+        check_whatsapp_status_tool,
         record_human_approval_tool,
         send_approved_reminders_tool,
     ]

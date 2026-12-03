@@ -40,6 +40,7 @@ from app.services.webhook_service import (
     process_whatsapp_webhook_payload,
     verify_webhook_signature,
 )
+from app.services.whatsapp_diagnostics import get_whatsapp_diagnostics
 from app.tools.customer_tools import (
     get_customer_by_id,
     get_customer_payments,
@@ -68,6 +69,7 @@ class ApprovalRequest(BaseModel):
     decision: Literal["approved", "rejected"]
     reviewer_confirmed: bool = False
     allow_retry_failed: bool = False
+    allow_retry_unconfirmed: bool = False
 
 
 class SendRemindersRequest(BaseModel):
@@ -132,6 +134,8 @@ def _config_status_snapshot() -> dict[str, Any]:
         "llm_provider": llm_provider,
         "llm_model": llm_model,
         "whatsapp_configured": whatsapp.is_configured,
+        "whatsapp_webhook_configured": bool(whatsapp.webhook_verify_token.strip()),
+        "whatsapp_default_template": whatsapp.default_template_name.strip() or None,
     }
 
 
@@ -378,6 +382,7 @@ def create_app(
                 reminder_id=reminder_id,
                 decision=payload.decision,
                 allow_retry_failed=payload.allow_retry_failed,
+                allow_retry_unconfirmed=payload.allow_retry_unconfirmed,
                 session_factory=session_factory,
             )
         except ValueError as exc:
@@ -416,6 +421,19 @@ def create_app(
             "dry_run": payload.dry_run,
             **summary.model_dump(),
         }
+
+    @fastapi_app.get(
+        "/whatsapp/status",
+        tags=["WhatsApp"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def whatsapp_status(include_live: bool = True) -> dict[str, Any]:
+        """Inspect WhatsApp env readiness, Meta health_status blockers, webhooks, and approved templates."""
+        return get_whatsapp_diagnostics(
+            client=whatsapp_client,
+            include_live_check=include_live,
+            include_templates=True,
+        )
 
     @fastapi_app.get(
         "/reports/summary",

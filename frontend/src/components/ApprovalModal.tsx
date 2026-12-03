@@ -1,6 +1,6 @@
 import { ShieldCheck, WarningCircle } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { formatPhoneDisplay, formatPKR, formatShortDate } from '../lib/formatters'
+import { formatPhoneDisplay, formatPKR, formatShortDate, resolveReminderDeliveryBadge } from '../lib/formatters'
 import type { ReminderHistoryItem } from '../types/api'
 import { StatusBadge } from './ui/Badge'
 import { Button } from './ui/Button'
@@ -16,6 +16,7 @@ interface ApprovalModalProps {
     decision: 'approved' | 'rejected'
     reviewer_confirmed: boolean
     allow_retry_failed: boolean
+    allow_retry_unconfirmed: boolean
   }) => void
 }
 
@@ -27,10 +28,15 @@ function ApprovalForm({
   onSubmit,
 }: Omit<ApprovalModalProps, 'reminder'> & { reminder: ReminderHistoryItem }) {
   const isFailed = reminder.status === 'failed'
+  const isUnconfirmedSent =
+    reminder.status === 'sent' &&
+    reminder.delivery_status !== 'delivered' &&
+    reminder.delivery_status !== 'read'
+  const requiresRetryToggle = isFailed || isUnconfirmedSent
   const [confirmed, setConfirmed] = useState(false)
-  const [retryFailed, setRetryFailed] = useState(isFailed)
+  const [allowRetry, setAllowRetry] = useState(requiresRetryToggle)
 
-  const canProceed = confirmed && (!isFailed || retryFailed)
+  const canProceed = confirmed && (!requiresRetryToggle || allowRetry)
 
   return (
     <div className="space-y-4">
@@ -59,7 +65,7 @@ function ApprovalForm({
             <span className="font-mono font-semibold tabular-nums text-[var(--color-ink)]">
               {formatPKR(reminder.amount)}
             </span>
-            <StatusBadge status={reminder.status} />
+            <StatusBadge status={resolveReminderDeliveryBadge(reminder)} />
           </div>
         </div>
       </div>
@@ -73,22 +79,24 @@ function ApprovalForm({
         </div>
       </div>
 
-      {isFailed && (
+      {requiresRetryToggle && (
         <div className="p-3.5 rounded-xl bg-[var(--color-warning-soft)] border border-[var(--color-warning-border)] space-y-2">
           <div className="flex items-start gap-2 text-xs text-[var(--color-warning-ink)]">
             <WarningCircle size={16} weight="fill" className="shrink-0 mt-0.5" />
             <span>
-              This reminder is marked <strong>failed</strong>. Re-approving unlocks it for another WhatsApp delivery attempt (allow_retry_failed=true).
+              {isFailed
+                ? 'This reminder is marked failed. Re-approving unlocks it for another WhatsApp delivery attempt (allow_retry_failed=true).'
+                : 'This reminder was queued with Meta API but never confirmed delivered. Re-approving unlocks a fresh retry (allow_retry_unconfirmed=true).'}
             </span>
           </div>
           <label className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] cursor-pointer select-none">
             <input
               type="checkbox"
-              checked={retryFailed}
-              onChange={(event) => setRetryFailed(event.target.checked)}
+              checked={allowRetry}
+              onChange={(event) => setAllowRetry(event.target.checked)}
               className="w-4 h-4 accent-[var(--color-primary)] rounded"
             />
-            <span>Explicitly enable retry for this failed reminder</span>
+            <span>Explicitly enable retry for this reminder</span>
           </label>
         </div>
       )}
@@ -124,7 +132,8 @@ function ApprovalForm({
               reminderId: reminder.reminder_id,
               decision: 'rejected',
               reviewer_confirmed: confirmed,
-              allow_retry_failed: isFailed ? retryFailed : false,
+              allow_retry_failed: isFailed ? allowRetry : false,
+              allow_retry_unconfirmed: isUnconfirmedSent ? allowRetry : false,
             })
           }
         >
@@ -140,7 +149,8 @@ function ApprovalForm({
               reminderId: reminder.reminder_id,
               decision: 'approved',
               reviewer_confirmed: confirmed,
-              allow_retry_failed: isFailed ? retryFailed : false,
+              allow_retry_failed: isFailed ? allowRetry : false,
+              allow_retry_unconfirmed: isUnconfirmedSent ? allowRetry : false,
             })
           }
         >

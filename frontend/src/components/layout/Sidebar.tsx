@@ -8,7 +8,12 @@ import {
   X,
 } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import type { HealthResponse, NavRoute, SummaryReportResponse } from '../../types/api'
+import type {
+  HealthResponse,
+  NavRoute,
+  SummaryReportResponse,
+  WhatsAppStatusResponse,
+} from '../../types/api'
 
 interface SidebarProps {
   activeRoute: NavRoute
@@ -17,6 +22,7 @@ interface SidebarProps {
   onCloseMobile: () => void
   health: HealthResponse | null
   healthError: string | null
+  whatsappStatus: WhatsAppStatusResponse | null
   summary: SummaryReportResponse | null
   onOpenConnection: () => void
 }
@@ -34,6 +40,7 @@ export function Sidebar({
   onCloseMobile,
   health,
   healthError,
+  whatsappStatus,
   summary,
   onOpenConnection,
 }: SidebarProps) {
@@ -51,6 +58,47 @@ export function Sidebar({
 
   const pendingCount = summary?.pending_approval_count ?? 0
   const isHealthy = health?.status === 'healthy' && health?.database === 'ok'
+  const waBlocked =
+    whatsappStatus?.can_send_message === 'BLOCKED' ||
+    (whatsappStatus?.blockers.length ?? 0) > 0
+  const waNeedsAttention =
+    !waBlocked &&
+    isHealthy &&
+    Boolean(
+      (whatsappStatus &&
+        (!whatsappStatus.webhook_configured ||
+          whatsappStatus.is_test_number ||
+          whatsappStatus.can_send_message === 'LIMITED')) ||
+        health?.whatsapp_webhook_configured === false,
+    )
+
+  const statusToneClass = !isHealthy || waNeedsAttention
+    ? 'bg-[var(--color-warning-soft)] border-[var(--color-warning-border)] text-[var(--color-warning-ink)] hover:bg-amber-100/70'
+    : waBlocked
+      ? 'bg-[var(--color-danger-soft)] border-[var(--color-danger-border)] text-[var(--color-danger-ink)] hover:bg-rose-100/70'
+      : 'bg-[var(--color-primary-soft)]/70 border-emerald-200/80 text-[var(--color-primary-ink)] hover:bg-[var(--color-primary-soft)]'
+
+  const statusDotClass = waBlocked
+    ? 'bg-[var(--color-danger)]'
+    : !isHealthy || waNeedsAttention
+      ? 'bg-[var(--color-warning)]'
+      : 'bg-[var(--color-primary)] animate-pulse'
+
+  const statusTitle = waBlocked
+    ? 'WhatsApp Blocked (Meta)'
+    : !isHealthy
+      ? healthError
+        ? 'API Connection Attention'
+        : 'Checking Render Health...'
+      : waNeedsAttention
+        ? whatsappStatus?.is_test_number
+          ? 'WhatsApp Sandbox · No Webhook'
+          : 'WhatsApp Needs Webhook'
+        : `${health.llm_provider?.toUpperCase() || 'LLM'} + WhatsApp Ready`
+
+  const statusSubtitle = waBlocked && whatsappStatus?.blockers[0]?.error_code
+    ? `Meta Error ${whatsappStatus.blockers[0].error_code} · ${health?.llm_model || 'Blocked'}`
+    : health?.llm_model || 'Configure endpoint'
 
   const railContent = (
     <div className="flex flex-col justify-between h-full py-5 px-3 bg-[var(--color-surface)] border-r border-[var(--color-border)]">
@@ -124,28 +172,18 @@ export function Sidebar({
           }}
           className={[
             'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors duration-150',
-            isHealthy
-              ? 'bg-[var(--color-primary-soft)]/70 border-emerald-200/80 text-[var(--color-primary-ink)] hover:bg-[var(--color-primary-soft)]'
-              : 'bg-[var(--color-warning-soft)] border-[var(--color-warning-border)] text-[var(--color-warning-ink)] hover:bg-amber-100/70',
+            statusToneClass,
           ].join(' ')}
         >
           <span
             className={[
               'w-2 h-2 rounded-full shrink-0',
-              isHealthy ? 'bg-[var(--color-primary)] animate-pulse' : 'bg-[var(--color-warning)]',
+              statusDotClass,
             ].join(' ')}
           />
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold truncate">
-              {isHealthy
-                ? `${health.llm_provider?.toUpperCase() || 'LLM'} + WhatsApp Ready`
-                : healthError
-                  ? 'API Connection Attention'
-                  : 'Checking Render Health...'}
-            </p>
-            <p className="text-[11px] opacity-80 font-mono truncate mt-0.5">
-              {health?.llm_model || 'Configure endpoint'}
-            </p>
+            <p className="text-xs font-semibold truncate">{statusTitle}</p>
+            <p className="text-[11px] opacity-80 font-mono truncate mt-0.5">{statusSubtitle}</p>
           </div>
         </button>
       </div>

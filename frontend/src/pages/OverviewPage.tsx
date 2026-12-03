@@ -6,13 +6,15 @@ import {
   ShieldCheck,
 } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
-import { formatPhoneDisplay, formatPKR, formatShortDate } from '../lib/formatters'
+import { formatPhoneDisplay, formatPKR, formatShortDate, resolveReminderDeliveryBadge } from '../lib/formatters'
 import type {
   DuePaymentItem,
   NavRoute,
   ReminderHistoryItem,
   SummaryReportResponse,
+  WhatsAppStatusResponse,
 } from '../types/api'
+import { WhatsAppDiagnosticsBanner } from '../components/WhatsAppDiagnosticsBanner'
 import { StatusBadge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -23,6 +25,7 @@ type WorkbenchFilter = 'all' | 'overdue' | 'due_today' | 'upcoming'
 interface OverviewPageProps {
   loading: boolean
   summary: SummaryReportResponse | null
+  whatsappStatus: WhatsAppStatusResponse | null
   duePayments: DuePaymentItem[]
   reminders: ReminderHistoryItem[]
   creatingDrafts: boolean
@@ -35,6 +38,7 @@ interface OverviewPageProps {
 export function OverviewPage({
   loading,
   summary,
+  whatsappStatus,
   duePayments,
   reminders,
   creatingDrafts,
@@ -82,9 +86,9 @@ export function OverviewPage({
     },
     {
       key: 'sent',
-      label: 'Sent',
+      label: 'Queued / Sent',
       count: summary?.reminders_by_status?.sent ?? 0,
-      dotClass: 'bg-sky-500',
+      dotClass: 'bg-amber-500',
     },
     {
       key: 'failed',
@@ -103,6 +107,7 @@ export function OverviewPage({
 
   return (
     <div className="space-y-6 animate-fade-up">
+      <WhatsAppDiagnosticsBanner status={whatsappStatus} />
       {/* Asymmetrical Fintech Bento Grid (8/4 Split matching Stitch Emerald Ledger) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Card className="lg:col-span-8 p-6 sm:p-7 flex flex-col justify-between gap-6">
@@ -341,7 +346,7 @@ export function OverviewPage({
                       <td className="py-3.5 px-4">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge status={due.reminder_type} />
-                          {linked && <StatusBadge status={linked.status} />}
+                          {linked && <StatusBadge status={resolveReminderDeliveryBadge(linked)} />}
                         </div>
                       </td>
 

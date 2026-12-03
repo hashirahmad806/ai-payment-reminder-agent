@@ -1,15 +1,17 @@
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.database.connection import SessionLocal
+from app.database.connection import SessionLocal, ensure_reminder_delivery_columns
 from app.database.models import Customer, Payment, Reminder
 from app.integrations.whatsapp.client import WhatsAppClient
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.schemas.reminder import ReminderDispatchSummary
 from app.services.message_service import generate_reminder_message
+from app.services.whatsapp_diagnostics import format_meta_blocker_summary
 
 
 def _build_reminder_data(
@@ -25,6 +27,98 @@ def _build_reminder_data(
         "due_date": str(payment.due_date),
         "reminder_type": reminder.reminder_type,
     }
+
+
+def _resolve_template_dispatch(
+    *,
+    effective_template: str,
+    requested_language: str,
+    use_default_language: bool,
+    customer: Customer,
+    payment: Payment,
+    templates_catalog: list[dict[str, Any]],
+) -> tuple[str, Sequence[str] | Mapping[str, str] | None]:
+    """Resolve approved template language and positional vs named body parameters."""
+    template_key = effective_template.strip().lower()
+    matched: dict[str, Any] | None = None
+    for entry in templates_catalog:
+        if str(entry.get("name") or "").strip().lower() == template_key:
+            matched = entry
+            if not requested_language or str(entry.get("language") or "") == requested_language:
+                break
+
+    resolved_language = requested_language or "en_US"
+    if matched is not None and matched.get("language"):
+        if use_default_language or resolved_language == "en_US":
+            resolved_language = str(matched["language"])
+    elif template_key == "reminder" and resolved_language == "en_US":
+        resolved_language = "en"
+
+    named_values: dict[str, str] = {
+        "customer_name": customer.full_name,
+        "amount": f"PKR {payment.amount:,.2f}",
+        "invoice_number": payment.invoice_number,
+        "due_date": str(payment.due_date),
+    }
+    positional_values: list[str] = [
+        customer.full_name,
+        f"PKR {payment.amount:,.2f}",
+        payment.invoice_number,
+        str(payment.due_date),
+    ]
+
+    if template_key == "hello_world":
+        return resolved_language, None
+
+    if matched is not None:
+        style = str(matched.get("param_style") or "none")
+        if style == "none":
+            return resolved_language, None
+        if style == "named":
+            param_names = [str(p) for p in (matched.get("param_names") or []) if p]
+            if param_names:
+                return resolved_language, {
+                    name: named_values.get(name, str(named_values.get("customer_name", "")))
+                    for name in param_names
+                }
+            return resolved_language, named_values
+        count = int(matched.get("positional_count") or len(positional_values))
+        return resolved_language, positional_values[: max(1, count)]
+
+    if template_key == "reminder":
+        return resolved_language, named_values
+
+    return resolved_language, positional_values
+
+
+def _build_acceptance_note(
+    *,
+    dispatch_mode: str,
+    webhook_configured: bool,
+    is_test_number: bool,
+) -> str:
+    """Build an explicit honesty notice distinguishing Meta API queueing from phone delivery."""
+    webhook_clause = (
+        "Meta webhook will confirm 'delivered' or update 'failed' asynchronously."
+        if webhook_configured
+        else "Meta Webhooks are not verified/subscribed on this backend, so async delivery drops will NOT update this status automatically."
+    )
+    test_clause = (
+        " Connected sender is a Meta Test Number (only OTP-verified recipients receive messages; others drop async with error 131030)."
+        if is_test_number
+        else ""
+    )
+    if dispatch_mode == "text":
+        return (
+            "Accepted by Meta Cloud API (not yet confirmed delivered). "
+            "Free-form text messages require an active 24h customer reply window "
+            "(otherwise Meta drops delivery async with error 131047; use an approved Meta template instead) "
+            f"and allowed Test Number recipient setup. {webhook_clause}{test_clause}"
+        )
+    return (
+        "Accepted/queued by Meta Cloud API (delivery NOT yet confirmed on customer WhatsApp). "
+        f"{webhook_clause}{test_clause}"
+    )
 
 
 def send_approved_reminders(
@@ -45,6 +139,7 @@ def send_approved_reminders(
     results: list[dict[str, object]] = []
 
     with session_factory() as session:
+        ensure_reminder_delivery_columns(session.get_bind())
         query = (
             session.query(Reminder, Payment, Customer)
             .join(Payment, Reminder.payment_id == Payment.payment_id)
@@ -61,10 +156,75 @@ def send_approved_reminders(
                 print("No approved reminders available.")
             return ReminderDispatchSummary(total=0, sent=0, failed=0)
 
+        live_diagnostics: dict[str, Any] | None = None
+        if not dry_run and whatsapp_client is not None and whatsapp_client.check_health_before_send:
+            try:
+                live_diagnostics = whatsapp_client.fetch_account_diagnostics(
+                    include_templates=True
+                )
+            except Exception:
+                live_diagnostics = None
+
+        if (
+            not dry_run
+            and live_diagnostics is not None
+            and str(live_diagnostics.get("can_send_message") or "").upper() == "BLOCKED"
+        ):
+            blocker_message = format_meta_blocker_summary(live_diagnostics)
+            for reminder, _payment, customer in approved_reminders:
+                reminder.status = "failed"
+                reminder.delivery_status = "blocked"
+                reminder.failure_reason = blocker_message[:500]
+                failed_count += 1
+                error_msg = f"Reminder #{reminder.reminder_id}: {blocker_message}"
+                errors.append(error_msg)
+                results.append(
+                    {
+                        "reminder_id": reminder.reminder_id,
+                        "customer_name": customer.full_name,
+                        "status": "failed",
+                        "delivery_status": "blocked",
+                        "accepted_by_meta": False,
+                        "delivery_confirmed": False,
+                        "error": blocker_message,
+                    }
+                )
+                if verbose:
+                    print(f"Blocked reminder #{reminder.reminder_id}: {blocker_message}")
+            session.commit()
+            return ReminderDispatchSummary(
+                total=len(approved_reminders),
+                sent=0,
+                failed=failed_count,
+                errors=errors,
+                results=results,
+            )
+
         mode_label = "DRY RUN" if dry_run else "LIVE"
         if verbose:
             print(f"Starting WhatsApp reminder dispatch ({mode_label})...")
             print("Total approved reminders:", len(approved_reminders))
+
+        templates_catalog = (
+            list(live_diagnostics.get("templates") or [])
+            if isinstance(live_diagnostics, dict)
+            else []
+        )
+        is_test_number = (
+            bool(live_diagnostics.get("is_test_number"))
+            if isinstance(live_diagnostics, dict)
+            else False
+        )
+        meta_sub = (
+            live_diagnostics.get("meta_webhook_subscribed")
+            if isinstance(live_diagnostics, dict)
+            else None
+        )
+        webhook_configured = bool(
+            whatsapp_client is not None
+            and whatsapp_client.settings.webhook_verify_token.strip()
+            and meta_sub is not False
+        )
 
         for reminder, payment, customer in approved_reminders:
             current_reminder_id = reminder.reminder_id
@@ -91,13 +251,14 @@ def send_approved_reminders(
                     continue
 
                 assert whatsapp_client is not None
+                explicit_template = (template_name or "").strip()
                 effective_template = (
-                    (template_name or "").strip()
+                    explicit_template
                     or whatsapp_client.settings.default_template_name.strip()
                 )
-                effective_language = (
+                requested_language = (
                     (language_code or "").strip()
-                    if (template_name or "").strip()
+                    if explicit_template
                     else (
                         whatsapp_client.settings.default_template_language
                         or language_code
@@ -106,20 +267,18 @@ def send_approved_reminders(
                 ) or "en_US"
 
                 if effective_template:
-                    body_params = (
-                        None
-                        if effective_template.lower() == "hello_world"
-                        else [
-                            customer.full_name,
-                            f"PKR {payment.amount:,.2f}",
-                            payment.invoice_number,
-                            str(payment.due_date),
-                        ]
+                    resolved_language, body_params = _resolve_template_dispatch(
+                        effective_template=effective_template,
+                        requested_language=requested_language,
+                        use_default_language=not explicit_template,
+                        customer=customer,
+                        payment=payment,
+                        templates_catalog=templates_catalog,
                     )
                     result = whatsapp_client.send_template_message(
                         recipient_phone=normalized_phone,
                         template_name=effective_template,
-                        language_code=effective_language,
+                        language_code=resolved_language,
                         body_parameters=body_params,
                     )
                     dispatch_mode = "template"
@@ -143,16 +302,19 @@ def send_approved_reminders(
                     "recipient": result.recipient,
                     "status": "sent",
                     "delivery_status": "accepted",
+                    "accepted_by_meta": True,
+                    "delivery_confirmed": False,
+                    "webhook_configured": webhook_configured,
                     "dispatch_mode": dispatch_mode,
                     "message_id": result.message_id,
+                    "delivery_note": _build_acceptance_note(
+                        dispatch_mode=dispatch_mode,
+                        webhook_configured=webhook_configured,
+                        is_test_number=is_test_number,
+                    ),
                 }
-                if dispatch_mode == "text":
-                    result_item["delivery_note"] = (
-                        "Accepted by Meta Cloud API (not yet confirmed delivered). "
-                        "Free-form text messages require an active 24h customer reply window "
-                        "(otherwise Meta drops delivery async with error 131047; use an approved Meta template instead) "
-                        "and allowed Test Number recipient setup."
-                    )
+                if effective_template:
+                    result_item["template_name"] = effective_template
                 results.append(result_item)
 
                 if verbose:
@@ -177,6 +339,9 @@ def send_approved_reminders(
                         "reminder_id": current_reminder_id,
                         "customer_name": customer.full_name,
                         "status": "failed",
+                        "delivery_status": "failed",
+                        "accepted_by_meta": False,
+                        "delivery_confirmed": False,
                         "error": str(error),
                     }
                 )

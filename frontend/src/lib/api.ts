@@ -13,6 +13,7 @@ import type {
   ReminderHistoryItem,
   RootInfoResponse,
   SummaryReportResponse,
+  WhatsAppStatusResponse,
 } from '../types/api'
 
 const STORAGE_URL_KEY = 'paypulse.apiBaseUrl'
@@ -220,6 +221,7 @@ export const apiClient = {
       decision: 'approved' | 'rejected'
       reviewer_confirmed: boolean
       allow_retry_failed?: boolean
+      allow_retry_unconfirmed?: boolean
     },
   ): Promise<ApprovalResponse> {
     return requestJson<ApprovalResponse>(
@@ -229,6 +231,16 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
+    )
+  },
+
+  getWhatsAppStatus(
+    settings: ConnectionSettings,
+    includeLive = true,
+  ): Promise<WhatsAppStatusResponse> {
+    return requestJson<WhatsAppStatusResponse>(
+      settings,
+      `/whatsapp/status?include_live=${includeLive ? 'true' : 'false'}`,
     )
   },
 

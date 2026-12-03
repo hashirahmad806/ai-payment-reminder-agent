@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 import re
 from typing import Any
 
@@ -45,9 +46,9 @@ def build_template_message_payload(
     recipient_phone: str,
     template_name: str,
     language_code: str = "en_US",
-    body_parameters: list[str] | None = None,
+    body_parameters: Sequence[str] | Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Build a Meta WhatsApp Cloud API template message payload."""
+    """Build a Meta WhatsApp Cloud API template message payload (positional or named)."""
     cleaned_template = template_name.strip() if template_name else ""
     if not cleaned_template:
         raise ValueError("Template name is required.")
@@ -58,15 +59,27 @@ def build_template_message_payload(
     }
 
     if body_parameters:
-        template_block["components"] = [
-            {
-                "type": "body",
-                "parameters": [
-                    {"type": "text", "text": str(value)}
-                    for value in body_parameters
-                ],
-            }
-        ]
+        if isinstance(body_parameters, Mapping):
+            params = [
+                {
+                    "type": "text",
+                    "parameter_name": str(key),
+                    "text": str(value),
+                }
+                for key, value in body_parameters.items()
+            ]
+        else:
+            params = [
+                {"type": "text", "text": str(value)}
+                for value in body_parameters
+            ]
+        if params:
+            template_block["components"] = [
+                {
+                    "type": "body",
+                    "parameters": params,
+                }
+            ]
 
     return {
         "messaging_product": "whatsapp",

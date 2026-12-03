@@ -44,3 +44,19 @@ export function formatStatusLabel(value: string): string {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
 }
+
+export function resolveReminderDeliveryBadge(item: {
+  status: string
+  delivery_status?: string | null
+}): string {
+  const status = (item.status || '').toLowerCase()
+  const delivery = (item.delivery_status || '').toLowerCase()
+  if (delivery === 'blocked') return 'blocked'
+  if (status === 'failed' || delivery === 'failed') return 'failed'
+  if (status === 'sent') {
+    if (delivery === 'delivered') return 'delivered'
+    if (delivery === 'read') return 'read'
+    return 'queued_unconfirmed'
+  }
+  return status
+}

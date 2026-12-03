@@ -21,7 +21,11 @@ services:
       - key: MODEL
         value: openai/gpt-oss-120b
       # Optional overrides on Render Dashboard -> Environment:
-      # - key: APP_API_KEY        # Require X-API-Key header on API endpoints
-      # - key: DATABASE_URL       # Persistent disk sqlite:///... or PostgreSQL URL
-      # - key: CORS_ORIGINS       # Comma-separated frontend origins
-      # - key: OPENAI_API_KEY     # If using MODEL_PROVIDER=openai
+      # - key: WHATSAPP_DEFAULT_TEMPLATE_NAME     # Approved Meta template name (e.g. reminder or hello_world)
+      # - key: WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE # Meta template locale (e.g. en or en_US)
+      # - key: WHATSAPP_WEBHOOK_VERIFY_TOKEN      # Verify token for GET/POST /webhooks/whatsapp callbacks
+      # - key: WHATSAPP_APP_SECRET                # Meta App Secret to validate X-Hub-Signature-256
+      # - key: APP_API_KEY                        # Require X-API-Key header on API endpoints
+      # - key: DATABASE_URL                       # Persistent disk sqlite:///... or PostgreSQL URL
+      # - key: CORS_ORIGINS                       # Comma-separated frontend origins
+      # - key: OPENAI_API_KEY                     # If using MODEL_PROVIDER=openai

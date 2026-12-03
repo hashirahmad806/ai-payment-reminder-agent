@@ -9,8 +9,10 @@ import {
   formatPhoneDisplay,
   formatPKR,
   formatShortDate,
+  resolveReminderDeliveryBadge,
 } from '../lib/formatters'
-import type { ReminderHistoryItem } from '../types/api'
+import type { ReminderHistoryItem, WhatsAppStatusResponse } from '../types/api'
+import { WhatsAppDiagnosticsBanner } from '../components/WhatsAppDiagnosticsBanner'
 import { StatusBadge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -19,6 +21,7 @@ import { TableSkeleton } from '../components/ui/Skeleton'
 interface RemindersPageProps {
   loading: boolean
   reminders: ReminderHistoryItem[]
+  whatsappStatus: WhatsAppStatusResponse | null
   statusFilter: string
   onStatusFilterChange: (nextStatus: string) => void
   onReviewReminder: (reminder: ReminderHistoryItem) => void
@@ -30,15 +33,16 @@ const STATUS_TABS = [
   { id: 'all', label: 'All' },
   { id: 'pending', label: 'Pending' },
   { id: 'approved', label: 'Approved' },
-  { id: 'sent', label: 'Sent' },
+  { id: 'sent', label: 'Queued / Sent' },
   { id: 'mock_sent', label: 'Mock Sent' },
-  { id: 'failed', label: 'Failed' },
+  { id: 'failed', label: 'Failed / Blocked' },
   { id: 'rejected', label: 'Rejected' },
 ]
 
 export function RemindersPage({
   loading,
   reminders,
+  whatsappStatus,
   statusFilter,
   onStatusFilterChange,
   onReviewReminder,
@@ -70,6 +74,7 @@ export function RemindersPage({
 
   return (
     <div className="space-y-5 animate-fade-up">
+      <WhatsAppDiagnosticsBanner status={whatsappStatus} />
       <Card className="p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1 bg-[var(--color-surface-subtle)] p-1 rounded-lg">
           {STATUS_TABS.map((tab) => {
@@ -151,10 +156,7 @@ export function RemindersPage({
                       {formatPhoneDisplay(item.phone)}
                     </span>
                     <StatusBadge status={item.reminder_type} />
-                    <StatusBadge status={item.status} />
-                    {item.delivery_status && item.delivery_status !== item.status && (
-                      <StatusBadge status={item.delivery_status} />
-                    )}
+                    <StatusBadge status={resolveReminderDeliveryBadge(item)} />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-ink-muted)]">
@@ -212,6 +214,19 @@ export function RemindersPage({
                       Re-approve Failed
                     </Button>
                   )}
+
+                  {item.status === 'sent' &&
+                    item.delivery_status !== 'delivered' &&
+                    item.delivery_status !== 'read' && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onReviewReminder(item)}
+                        icon={<ShieldCheck size={15} weight="bold" />}
+                      >
+                        Retry Unconfirmed
+                      </Button>
+                    )}
 
                   {item.status === 'approved' && (
                     <Button

@@ -118,6 +118,7 @@ def set_reminder_approval_status(
     reminder_id: int,
     decision: str,
     allow_retry_failed: bool = False,
+    allow_retry_unconfirmed: bool = False,
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> dict[str, Any]:
     """Record an explicit human approval or rejection for a pending reminder."""
@@ -130,7 +131,15 @@ def set_reminder_approval_status(
         if reminder is None:
             raise ValueError(f"Reminder ID {reminder_id} was not found.")
 
-        allowed_source_statuses = {"pending", "failed"} if allow_retry_failed else {"pending"}
+        allowed_source_statuses = {"pending"}
+        if allow_retry_failed:
+            allowed_source_statuses.add("failed")
+        if allow_retry_unconfirmed and (
+            reminder.status == "sent"
+            and reminder.delivery_status not in {"delivered", "read"}
+        ):
+            allowed_source_statuses.add("sent")
+
         if reminder.status not in allowed_source_statuses:
             raise ValueError(
                 f"Reminder ID {reminder_id} cannot be changed because its current status is '{reminder.status}'."
@@ -138,6 +147,8 @@ def set_reminder_approval_status(
 
         reminder.status = normalized
         if normalized == "approved":
+            reminder.sent_at = None
+            reminder.whatsapp_message_id = None
             reminder.delivery_status = None
             reminder.failure_reason = None
         session.commit()

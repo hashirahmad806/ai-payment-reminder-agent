@@ -206,6 +206,9 @@ def test_agent_tools_enforce_approval_and_mocked_send() -> None:
     assert dispatched["total"] == 1
     assert dispatched["sent"] == 1
     assert dispatched["failed"] == 0
+    assert dispatched["delivery_confirmed"] is False
+    assert "delivery_summary_note" in dispatched
+    assert "check_whatsapp_status_tool" in tools
     assert dispatched["errors"] == []
     assert len(dispatched["results"]) == 1
     first_result = dispatched["results"][0]

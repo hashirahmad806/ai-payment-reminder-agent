@@ -22,6 +22,8 @@ export interface HealthResponse {
   llm_provider: string | null
   llm_model: string | null
   whatsapp_configured: boolean
+  whatsapp_webhook_configured?: boolean
+  whatsapp_default_template?: string | null
 }
 
 export interface RootInfoResponse {
@@ -34,6 +36,51 @@ export interface RootInfoResponse {
   llm_provider: string | null
   llm_model: string | null
   whatsapp_configured: boolean
+  whatsapp_webhook_configured?: boolean
+  whatsapp_default_template?: string | null
+}
+
+export interface WhatsAppTemplateInfo {
+  name: string
+  language: string
+  category: string
+  status: string
+  param_style: 'none' | 'named' | 'positional'
+  param_names: string[]
+  positional_count: number
+  has_media_header: boolean
+}
+
+export interface WhatsAppDiagnosticIssue {
+  entity_type: string
+  error_code: number | null
+  message: string
+  solution: string
+}
+
+export interface WhatsAppStatusResponse {
+  configured: boolean
+  api_version: string
+  phone_number_id: string | null
+  display_phone_number: string | null
+  verified_name: string | null
+  is_test_number: boolean
+  account_mode: string | null
+  quality_rating: string | null
+  waba_id: string | null
+  app_id: string | null
+  can_send_message: 'AVAILABLE' | 'LIMITED' | 'BLOCKED' | 'UNCONFIGURED' | 'UNKNOWN' | string
+  webhook_verify_token_set: boolean
+  webhook_app_secret_set: boolean
+  meta_webhook_subscribed: boolean | null
+  webhook_configured: boolean
+  default_template_name: string | null
+  default_template_language: string
+  blockers: WhatsAppDiagnosticIssue[]
+  warnings: WhatsAppDiagnosticIssue[]
+  templates: WhatsAppTemplateInfo[]
+  ready_for_live_delivery: boolean
+  live_check_error: string | null
 }
 
 export interface CustomerRecord {
@@ -93,6 +140,7 @@ export interface SummaryReportResponse {
   total_outstanding_amount: number
   total_reminders: number
   reminders_by_status: Record<string, number>
+  reminders_by_delivery_status?: Record<string, number>
   pending_approval_count: number
   approved_ready_to_send_count: number
 }
@@ -116,7 +164,11 @@ export interface DispatchResultItem {
   recipient?: string
   status: 'dry_run' | 'sent' | 'failed'
   delivery_status?: string
+  accepted_by_meta?: boolean
+  delivery_confirmed?: boolean
+  webhook_configured?: boolean
   dispatch_mode?: 'text' | 'template'
+  template_name?: string
   delivery_note?: string
   message_id?: string
   error?: string

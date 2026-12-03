@@ -26,6 +26,7 @@ import type {
   ReminderHistoryItem,
   RootInfoResponse,
   SummaryReportResponse,
+  WhatsAppStatusResponse,
 } from './types/api'
 
 const PAGE_TITLES: Record<NavRoute, string> = {
@@ -60,6 +61,7 @@ export default function App() {
   const [summary, setSummary] = useState<SummaryReportResponse | null>(null)
   const [duePayments, setDuePayments] = useState<DuePaymentItem[]>([])
   const [reminders, setReminders] = useState<ReminderHistoryItem[]>([])
+  const [whatsappStatus, setWhatsappStatus] = useState<WhatsAppStatusResponse | null>(null)
 
   const [connectionOpen, setConnectionOpen] = useState(false)
   const [approvalTarget, setApprovalTarget] = useState<ReminderHistoryItem | null>(null)
@@ -117,14 +119,16 @@ export default function App() {
     }
 
     try {
-      const [summaryRes, dueRes, remindersRes] = await Promise.all([
+      const [summaryRes, dueRes, remindersRes, waStatusRes] = await Promise.all([
         apiClient.getSummaryReport(settings),
         apiClient.getDuePayments(settings, 'all', 3),
         apiClient.getReminders(settings, { limit: 150, includeMessage: true }),
+        apiClient.getWhatsAppStatus(settings).catch(() => null),
       ])
       setSummary(summaryRes)
       setDuePayments(dueRes.eligible_payments)
       setReminders(remindersRes.reminders)
+      setWhatsappStatus(waStatusRes)
       setAuthRequiredError(null)
     } catch (err) {
       handleApiError(err)
@@ -160,14 +164,16 @@ export default function App() {
           apiClient.getSummaryReport(settings),
           apiClient.getDuePayments(settings, 'all', 3),
           apiClient.getReminders(settings, { limit: 150, includeMessage: true }),
+          apiClient.getWhatsAppStatus(settings).catch(() => null),
         ])
       })
       .then((workspace) => {
         if (!active || !workspace) return
-        const [summaryRes, dueRes, remindersRes] = workspace
+        const [summaryRes, dueRes, remindersRes, waStatusRes] = workspace
         setSummary(summaryRes)
         setDuePayments(dueRes.eligible_payments)
         setReminders(remindersRes.reminders)
+        setWhatsappStatus(waStatusRes)
         setAuthRequiredError(null)
       })
       .catch((err) => {
@@ -222,6 +228,7 @@ export default function App() {
     decision: 'approved' | 'rejected'
     reviewer_confirmed: boolean
     allow_retry_failed: boolean
+    allow_retry_unconfirmed: boolean
   }) {
     setApprovalSubmitting(true)
     setApprovalError(null)
@@ -230,6 +237,7 @@ export default function App() {
         decision: payload.decision,
         reviewer_confirmed: payload.reviewer_confirmed,
         allow_retry_failed: payload.allow_retry_failed,
+        allow_retry_unconfirmed: payload.allow_retry_unconfirmed,
       })
       showToast('success', `Reminder #${res.reminder_id} marked ${res.status}.`)
       setApprovalTarget(null)
@@ -279,6 +287,7 @@ export default function App() {
         onCloseMobile={() => setMobileNavOpen(false)}
         health={health}
         healthError={healthError}
+        whatsappStatus={whatsappStatus}
         summary={summary}
         onOpenConnection={() => setConnectionOpen(true)}
       />
@@ -340,6 +349,7 @@ export default function App() {
             <OverviewPage
               loading={loadingWorkspace}
               summary={summary}
+              whatsappStatus={whatsappStatus}
               duePayments={duePayments}
               reminders={reminders}
               creatingDrafts={creatingDrafts}
@@ -372,6 +382,7 @@ export default function App() {
             <RemindersPage
               loading={loadingWorkspace}
               reminders={reminders}
+              whatsappStatus={whatsappStatus}
               statusFilter={reminderStatusFilter}
               onStatusFilterChange={setReminderStatusFilter}
               onReviewReminder={(reminder) => {
@@ -439,6 +450,7 @@ export default function App() {
         open={dispatchOpen}
         targetReminder={liveDispatchTarget}
         approvedCount={approvedCount}
+        whatsappStatus={whatsappStatus}
         submitting={dispatchSubmitting}
         result={dispatchResult}
         error={dispatchError}

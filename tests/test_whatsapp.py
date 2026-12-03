@@ -322,3 +322,200 @@ def test_hello_world_template_omits_body_params_and_default_template_setting() -
     assert summary2.results[0]["dispatch_mode"] == "template"
     assert captured_payloads[1]["template"]["name"] == "payment_due_v1"
     assert len(captured_payloads[1]["template"]["components"][0]["parameters"]) == 4
+
+
+def test_named_template_payload_and_meta_health_blocker_preflight() -> None:
+    named_payload = build_template_message_payload(
+        "+92 329 422 2504",
+        "reminder",
+        language_code="en",
+        body_parameters={
+            "customer_name": "Awais Ahmad",
+            "amount": "PKR 20,000.00",
+        },
+    )
+    assert named_payload["template"]["language"] == {"code": "en"}
+    assert named_payload["template"]["components"][0]["parameters"] == [
+        {"type": "text", "parameter_name": "customer_name", "text": "Awais Ahmad"},
+        {"type": "text", "parameter_name": "amount", "text": "PKR 20,000.00"},
+    ]
+
+    session_factory = _create_in_memory_session_factory()
+    with session_factory() as session:
+        session.add(Customer(customer_id="C1", full_name="Awais Ahmad", phone="03294222504", email=None))
+        session.add(
+            Payment(
+                payment_id="P1",
+                customer_id="C1",
+                invoice_number="INV-2026-022",
+                amount=20000.0,
+                currency="PKR",
+                due_date=date(2026, 12, 4),
+                status="pending",
+            )
+        )
+        session.add(Reminder(customer_id="C1", payment_id="P1", reminder_type="upcoming", status="approved"))
+        session.commit()
+
+    calls: list[tuple[str, str]] = []
+
+    def blocked_handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, str(request.url)))
+        if request.method == "GET" and "/message_templates" in str(request.url):
+            return httpx.Response(200, json={"data": []})
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "1453181304549741",
+                    "display_phone_number": "+1 555-169-1116",
+                    "verified_name": "Test Number",
+                    "account_mode": "LIVE",
+                    "status": "CONNECTED",
+                    "health_status": {
+                        "can_send_message": "BLOCKED",
+                        "entities": [
+                            {
+                                "entity_type": "WABA",
+                                "id": "2231449417718160",
+                                "can_send_message": "BLOCKED",
+                                "errors": [
+                                    {
+                                        "error_code": 141006,
+                                        "error_description": "There is an error with the payment method. This will block business initiated conversations.",
+                                        "possible_solution": "Add a payment method.",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                },
+            )
+        raise AssertionError("POST /messages must NOT be called when Meta health_status is BLOCKED")
+
+    settings = WhatsAppSettings(
+        access_token=SecretStr("mock-token"),
+        phone_number_id="1453181304549741",
+        api_version="v27.0",
+    )
+    blocked_client = WhatsAppClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(blocked_handler)),
+        check_health_before_send=True,
+    )
+    blocked_summary = send_approved_reminders(
+        dry_run=False,
+        reminder_id=1,
+        template_name="reminder",
+        client=blocked_client,
+        session_factory=session_factory,
+    )
+    assert blocked_summary.sent == 0
+    assert blocked_summary.failed == 1
+    assert "141006" in blocked_summary.errors[0]
+    assert not any(method == "POST" for method, _ in calls)
+
+    with session_factory() as session:
+        r = session.get(Reminder, 1)
+        assert r is not None
+        assert r.status == "failed"
+        assert r.delivery_status == "blocked"
+        assert r.failure_reason and "141006" in r.failure_reason
+        # Reset to approved to verify healthy named-template auto-resolution
+        r.status = "approved"
+        r.delivery_status = None
+        r.failure_reason = None
+        session.commit()
+
+    posted_bodies: list[dict] = []
+
+    def healthy_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "/message_templates" in str(request.url):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "name": "reminder",
+                            "status": "APPROVED",
+                            "category": "MARKETING",
+                            "language": "en",
+                            "components": [
+                                {
+                                    "type": "BODY",
+                                    "text": "Hello {{customer_name}} for {{amount}} {{invoice_number}} {{due_date}}",
+                                    "example": {
+                                        "body_text_named_params": [
+                                            {"param_name": "customer_name"},
+                                            {"param_name": "amount"},
+                                            {"param_name": "invoice_number"},
+                                            {"param_name": "due_date"},
+                                        ]
+                                    },
+                                }
+                            ],
+                        }
+                    ]
+                },
+            )
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "1453181304549741",
+                    "display_phone_number": "+1 555-169-1116",
+                    "verified_name": "Test Number",
+                    "health_status": {
+                        "can_send_message": "AVAILABLE",
+                        "entities": [{"entity_type": "WABA", "id": "2231449417718160", "can_send_message": "AVAILABLE"}],
+                    },
+                },
+            )
+        posted_bodies.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"messages": [{"id": "wamid.namedok"}]})
+
+    healthy_client = WhatsAppClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(healthy_handler)),
+        check_health_before_send=True,
+    )
+    ok_summary = send_approved_reminders(
+        dry_run=False,
+        reminder_id=1,
+        template_name="reminder",
+        client=healthy_client,
+        session_factory=session_factory,
+    )
+    assert ok_summary.sent == 1
+    assert ok_summary.results[0]["accepted_by_meta"] is True
+    assert ok_summary.results[0]["delivery_confirmed"] is False
+    assert posted_bodies[0]["template"]["language"] == {"code": "en"}
+    assert posted_bodies[0]["template"]["components"][0]["parameters"][0] == {
+        "type": "text",
+        "parameter_name": "customer_name",
+        "text": "Awais Ahmad",
+    }
+
+    # Expired/invalidated Meta token (401 OAuthException 190) surfaces cleanly as BLOCKED in diagnostics
+    from app.services.whatsapp_diagnostics import get_whatsapp_diagnostics
+
+    def expired_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={
+                "error": {
+                    "message": "Error validating access token: The session has been invalidated.",
+                    "code": 190,
+                    "error_subcode": 460,
+                }
+            },
+        )
+
+    expired_client = WhatsAppClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(expired_handler)),
+    )
+    expired_diag = get_whatsapp_diagnostics(client=expired_client, include_live_check=True)
+    assert expired_diag["can_send_message"] == "BLOCKED"
+    assert expired_diag["blockers"][0]["entity_type"] == "AUTH"
+    assert expired_diag["blockers"][0]["error_code"] == 190

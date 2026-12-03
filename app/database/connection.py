@@ -79,4 +79,14 @@ def ensure_reminder_delivery_columns(target_engine: Engine = engine) -> None:
     with target_engine.begin() as conn:
         for stmt in alter_statements:
             conn.execute(text(stmt))
+        if "error_message" in existing and "failure_reason" not in existing:
+            conn.execute(
+                text(
+                    "UPDATE reminders SET failure_reason = error_message "
+                    "WHERE failure_reason IS NULL AND error_message IS NOT NULL"
+                )
+            )
+
+
+ensure_reminder_delivery_columns(engine)
 
