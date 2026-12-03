@@ -86,7 +86,7 @@ function ApprovalForm({
             <span>
               {isFailed
                 ? 'This reminder is marked failed. Re-approving unlocks it for another WhatsApp delivery attempt (allow_retry_failed=true).'
-                : 'This reminder was queued with Meta API but never confirmed delivered. Re-approving unlocks a fresh retry (allow_retry_unconfirmed=true).'}
+                : 'This reminder has not been confirmed delivered on WhatsApp yet. Re-approving unlocks a fresh retry (allow_retry_unconfirmed=true).'}
             </span>
           </div>
           <label className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] cursor-pointer select-none">

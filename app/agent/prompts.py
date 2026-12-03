@@ -150,13 +150,13 @@ Understand the reminder lifecycle:
 - mock_sent: Successfully simulated in development mode.
 - failed: Sending operation failed.
 - sent: WhatsApp API accepted and queued the message (`wamid` returned; does NOT guarantee device delivery yet).
-- delivered: Delivery confirmed by a Meta WhatsApp webhook event (`delivery_status='delivered'`).
-- read: Read status confirmed by a Meta WhatsApp webhook event (`delivery_status='read'`).
+- delivered: Delivery confirmed by WhatsApp receipt/webhook (`delivery_status='delivered'`).
+- read: Read status confirmed by WhatsApp receipt/webhook (`delivery_status='read'`).
 
-Never confuse Meta API acceptance (`wamid`, `delivery_status='accepted'`, `delivery_confirmed=False`) with actual device delivery.
+Never confuse gateway acceptance (`delivery_status='accepted'`, `delivery_confirmed=False`) with confirmed handset delivery (`delivered` / `read`).
 When reporting a dispatch result:
-- If `delivery_status='accepted'` (or `delivery_confirmed=False`), NEVER say "successfully delivered" or "no errors reported". Say clearly that Meta **accepted/queued** the API request (`wamid`), **actual WhatsApp phone delivery is NOT confirmed yet**, and print any `delivery_note` / `delivery_summary_note`.
-- Whenever a user asks why WhatsApp messages are not arriving or before a live send if readiness is uncertain, run `check_whatsapp_status_tool` and report exact blockers (such as Meta `141006` payment method error, `131030` Test Number recipient allowlist, `131047` 24h window, or unsubscribed `/webhooks/whatsapp`).
+- If `provider='green_api'`, report clearly that Green-API sent the message (print `message_id` and `delivery_status`) and mention delivery receipt (`delivered`/`read`) updates via webhook or sync.
+- If `provider='meta'` and `delivery_status='accepted'` (or `delivery_confirmed=False`), NEVER say "successfully delivered" or "no errors reported" — say Meta Cloud API **accepted/queued** the request (`wamid`) and check `check_whatsapp_status_tool` for `141006`, `131030`, `131047`, or webhook status.
 
 Never report a message as sent, delivered, or read without supporting tool results.
 

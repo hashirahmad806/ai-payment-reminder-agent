@@ -1,4 +1,5 @@
 import {
+  ArrowsClockwise,
   MagnifyingGlass,
   PaperPlaneTilt,
   ShieldCheck,
@@ -22,11 +23,13 @@ interface RemindersPageProps {
   loading: boolean
   reminders: ReminderHistoryItem[]
   whatsappStatus: WhatsAppStatusResponse | null
+  syncingDelivery?: boolean
   statusFilter: string
   onStatusFilterChange: (nextStatus: string) => void
   onReviewReminder: (reminder: ReminderHistoryItem) => void
   onDispatchSingle: (reminder: ReminderHistoryItem) => void
   onDispatchAllApproved: () => void
+  onSyncDelivery?: () => void
 }
 
 const STATUS_TABS = [
@@ -43,11 +46,13 @@ export function RemindersPage({
   loading,
   reminders,
   whatsappStatus,
+  syncingDelivery,
   statusFilter,
   onStatusFilterChange,
   onReviewReminder,
   onDispatchSingle,
   onDispatchAllApproved,
+  onSyncDelivery,
 }: RemindersPageProps) {
   const [search, setSearch] = useState('')
 
@@ -112,6 +117,18 @@ export function RemindersPage({
               className="w-full h-9 pl-9 pr-3 rounded-lg border border-[var(--color-border)] text-xs text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-primary)]"
             />
           </div>
+
+          {whatsappStatus?.provider === 'green_api' && onSyncDelivery && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={syncingDelivery}
+              onClick={onSyncDelivery}
+              icon={<ArrowsClockwise size={15} weight="bold" />}
+            >
+              Sync Delivery
+            </Button>
+          )}
 
           <Button
             variant="primary"

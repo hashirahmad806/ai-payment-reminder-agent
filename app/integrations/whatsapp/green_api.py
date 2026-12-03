@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+import time
 from typing import Any
 
 import httpx
@@ -7,6 +8,9 @@ from app.config.settings import GreenAPISettings, get_green_api_settings
 from app.integrations.whatsapp.client import WhatsAppAPIError
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.schemas.reminder import WhatsAppSendResult
+
+_LIVE_DIAGNOSTICS_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_DIAGNOSTICS_TTL_SECONDS = 180.0
 
 
 class GreenAPIClient:
@@ -43,8 +47,9 @@ class GreenAPIClient:
         method: str,
         method_name: str,
         *,
+        params: dict[str, str | int] | None = None,
         json_payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Any:
         """Execute a Green-API REST call while scrubbing secrets from any error text."""
         url = self.settings.endpoint(method_name)
         try:
@@ -52,19 +57,25 @@ class GreenAPIClient:
                 response = self._http_client.request(
                     method,
                     url,
+                    params=params,
                     json=json_payload,
                     timeout=self._timeout,
                 )
             else:
                 with httpx.Client(timeout=self._timeout) as client:
-                    response = client.request(method, url, json=json_payload)
+                    response = client.request(
+                        method,
+                        url,
+                        params=params,
+                        json=json_payload,
+                    )
         except httpx.HTTPError as exc:
             raise WhatsAppAPIError(
                 f"Green-API network error: {self._sanitize(str(exc))}"
             ) from exc
 
         try:
-            data: dict[str, Any] = response.json()
+            data: Any = response.json()
         except ValueError:
             data = {"raw_text": response.text}
 
@@ -72,9 +83,9 @@ class GreenAPIClient:
             if response.status_code == 466:
                 raise WhatsAppAPIError(
                     "Green-API quota exceeded (466): Free Developer plan allows up to 3 unique "
-                    "recipient chats/month. Send to one of your 3 existing test chats or upgrade your Green-API tariff.",
+                    "recipient chats/month and capped method calls. Send to one of your existing test chats or upgrade your Green-API tariff.",
                     status_code=466,
-                    details=data,
+                    details=data if isinstance(data, dict) else {"raw": data},
                 )
             raw_msg = ""
             if isinstance(data, dict):
@@ -88,16 +99,56 @@ class GreenAPIClient:
             raise WhatsAppAPIError(
                 f"Green-API error ({response.status_code}): {self._sanitize(msg)}",
                 status_code=response.status_code,
-                details=data,
+                details=data if isinstance(data, dict) else {"raw": data},
             )
 
-        return data if isinstance(data, dict) else {}
+        return data
 
-    def fetch_account_diagnostics(self, include_templates: bool = False) -> dict[str, Any]:
+    def fetch_account_diagnostics(
+        self,
+        include_templates: bool = False,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
         """Inspect Green-API authorization state, linked WhatsApp number, and webhook settings."""
         _ = include_templates
-        state_data = self._request_json("GET", "getStateInstance")
-        state = str(state_data.get("stateInstance") or "unknown").strip()
+        cache_key = (self.settings.api_url.strip(), self.settings.id_instance.strip())
+        if self._http_client is None and not force_refresh:
+            cached = _LIVE_DIAGNOSTICS_CACHE.get(cache_key)
+            if cached is not None and (time.monotonic() - cached[0]) < _DIAGNOSTICS_TTL_SECONDS:
+                return dict(cached[1])
+
+        try:
+            state_data = self._request_json("GET", "getStateInstance")
+        except WhatsAppAPIError as exc:
+            if exc.status_code == 466:
+                return {
+                    "provider": "green_api",
+                    "phone_number_id": self.settings.id_instance.strip(),
+                    "display_phone_number": "",
+                    "verified_name": f"Green-API #{self.settings.id_instance.strip()}",
+                    "status": "RATE_LIMITED",
+                    "account_mode": "UNKNOWN",
+                    "quality_rating": "UNKNOWN",
+                    "is_test_number": False,
+                    "waba_id": None,
+                    "app_id": self.settings.id_instance.strip(),
+                    "can_send_message": "AVAILABLE",
+                    "meta_webhook_subscribed": False,
+                    "blockers": [],
+                    "warnings": [
+                        {
+                            "entity_type": "QUOTA",
+                            "error_code": 466,
+                            "message": "Green-API getStateInstance monthly check cap reached; message sending may still work for existing test chats.",
+                            "solution": "Wait or upgrade Green-API plan.",
+                        }
+                    ],
+                    "templates": [],
+                }
+            raise
+
+        state_dict = state_data if isinstance(state_data, dict) else {}
+        state = str(state_dict.get("stateInstance") or "unknown").strip()
         normalized_state = state.lower()
 
         wa_phone: str | None = None
@@ -106,23 +157,25 @@ class GreenAPIClient:
 
         try:
             wa_data = self._request_json("GET", "getWaSettings")
-            raw_phone = str(wa_data.get("phone") or "").strip()
-            if raw_phone:
-                wa_phone = f"+{raw_phone}" if not raw_phone.startswith("+") else raw_phone
+            if isinstance(wa_data, dict):
+                raw_phone = str(wa_data.get("phone") or "").strip()
+                if raw_phone:
+                    wa_phone = f"+{raw_phone}" if not raw_phone.startswith("+") else raw_phone
         except WhatsAppAPIError:
             pass
 
         try:
             cfg = self._request_json("GET", "getSettings")
-            if not wa_phone:
-                wid = str(cfg.get("wid") or "").split("@", 1)[0].strip()
-                if wid:
-                    wa_phone = f"+{wid}" if not wid.startswith("+") else wid
-            webhook_url = str(cfg.get("webhookUrl") or "").strip()
-            outgoing_webhook_enabled = (
-                str(cfg.get("outgoingMessageWebhook") or "").lower() == "yes"
-                or str(cfg.get("outgoingWebhook") or "").lower() == "yes"
-            )
+            if isinstance(cfg, dict):
+                if not wa_phone:
+                    wid = str(cfg.get("wid") or "").split("@", 1)[0].strip()
+                    if wid:
+                        wa_phone = f"+{wid}" if not wid.startswith("+") else wid
+                webhook_url = str(cfg.get("webhookUrl") or "").strip()
+                outgoing_webhook_enabled = (
+                    str(cfg.get("outgoingMessageWebhook") or "").lower() == "yes"
+                    or str(cfg.get("outgoingWebhook") or "").lower() == "yes"
+                )
         except WhatsAppAPIError:
             pass
 
@@ -147,7 +200,7 @@ class GreenAPIClient:
                     "entity_type": "WEBHOOK",
                     "error_code": None,
                     "message": (
-                        "Green-API outgoing webhook is not configured (status updates rely on webhook delivery to /webhooks/green-api)."
+                        "Green-API outgoing webhook is not configured (click Sync Delivery or enable /webhooks/green-api for automatic delivered/read receipts)."
                     ),
                     "solution": (
                         "In Green-API Settings, enable outgoingMessageWebhook and point webhookUrl to /webhooks/green-api."
@@ -155,7 +208,7 @@ class GreenAPIClient:
                 }
             )
 
-        return {
+        result = {
             "provider": "green_api",
             "phone_number_id": self.settings.id_instance.strip(),
             "display_phone_number": wa_phone or "",
@@ -172,6 +225,27 @@ class GreenAPIClient:
             "warnings": warnings,
             "templates": [],
         }
+        if self._http_client is None:
+            _LIVE_DIAGNOSTICS_CACHE[cache_key] = (time.monotonic(), dict(result))
+        return result
+
+    def get_recent_outgoing_statuses(self, minutes: int = 1440) -> dict[str, str]:
+        """Fetch recent Green-API outgoing journal statuses mapped by idMessage."""
+        raw = self._request_json(
+            "GET",
+            "lastOutgoingMessages",
+            params={"minutes": max(1, int(minutes))},
+        )
+        mapping: dict[str, str] = {}
+        if isinstance(raw, list):
+            for entry in raw:
+                if not isinstance(entry, dict):
+                    continue
+                msg_id = str(entry.get("idMessage") or "").strip()
+                msg_status = str(entry.get("statusMessage") or "").strip().lower()
+                if msg_id and msg_status:
+                    mapping[msg_id] = msg_status
+        return mapping
 
     def send_text_message(self, recipient_phone: str, body: str) -> WhatsAppSendResult:
         """Send a WhatsApp text message via Green-API sendMessage endpoint."""

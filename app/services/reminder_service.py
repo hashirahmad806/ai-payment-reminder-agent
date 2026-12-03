@@ -106,7 +106,7 @@ def _build_acceptance_note(
             else "Configure /webhooks/green-api in Green-API Settings to receive 'delivered'/'read' status updates."
         )
         return (
-            "Accepted into Green-API outgoing queue for direct WhatsApp delivery (idMessage returned). "
+            "Dispatched via Green-API to WhatsApp (message ID returned). "
             f"{webhook_clause} Developer plan supports up to 3 recipient chats/month."
         )
 
@@ -316,7 +316,7 @@ def send_approved_reminders(
                 reminder.status = "sent"
                 reminder.sent_at = datetime.now()
                 reminder.whatsapp_message_id = result.message_id
-                reminder.delivery_status = "accepted"
+                reminder.delivery_status = "sent" if provider == "green_api" else "accepted"
                 reminder.failure_reason = None
                 session.commit()
                 sent_count += 1
@@ -325,9 +325,9 @@ def send_approved_reminders(
                     "customer_name": customer.full_name,
                     "recipient": result.recipient,
                     "status": "sent",
-                    "delivery_status": "accepted",
+                    "delivery_status": "sent" if provider == "green_api" else "accepted",
                     "provider": provider,
-                    "accepted_by_meta": True,
+                    "accepted_by_meta": provider != "green_api",
                     "delivery_confirmed": False,
                     "webhook_configured": webhook_configured,
                     "dispatch_mode": dispatch_mode,
@@ -381,6 +381,49 @@ def send_approved_reminders(
             errors=errors,
             results=results,
         )
+
+
+def sync_green_api_delivery_statuses(
+    *,
+    minutes: int = 1440,
+    client: GreenAPIClient | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
+) -> dict[str, int]:
+    """Sync outgoing message receipts ('sent'/'delivered'/'read') from Green-API journal."""
+    green_client = client or GreenAPIClient()
+    status_by_id = green_client.get_recent_outgoing_statuses(minutes=minutes)
+    if not status_by_id:
+        return {"checked": 0, "updated": 0}
+
+    checked = 0
+    updated = 0
+    with session_factory() as session:
+        ensure_reminder_delivery_columns(session.get_bind())
+        rows = (
+            session.query(Reminder)
+            .filter(
+                Reminder.status == "sent",
+                Reminder.whatsapp_message_id.is_not(None),
+            )
+            .all()
+        )
+        for reminder in rows:
+            checked += 1
+            msg_id = str(reminder.whatsapp_message_id or "").strip()
+            new_state = status_by_id.get(msg_id)
+            if not new_state:
+                continue
+            if reminder.delivery_status != new_state:
+                reminder.delivery_status = new_state
+                if new_state in {"failed", "noaccount", "notingroup"}:
+                    reminder.status = "failed"
+                    reminder.failure_reason = f"Green-API delivery failed ({new_state})."
+                elif new_state in {"delivered", "read", "sent"}:
+                    reminder.failure_reason = None
+                updated += 1
+        if updated > 0:
+            session.commit()
+    return {"checked": checked, "updated": updated}
 
 
 def _parse_args() -> argparse.Namespace:

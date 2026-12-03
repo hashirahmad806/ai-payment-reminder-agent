@@ -24,7 +24,7 @@ export function WhatsAppDiagnosticsBanner({ status }: WhatsAppDiagnosticsBannerP
           </span>
         </div>
         <p className="text-[11px] opacity-90">
-          Direct personalized reminder texts are active (no Meta template or 24h window restrictions). Developer plan allows up to <strong>3 recipient chats/month</strong>; set <code className="font-mono">webhookUrl</code> to <code className="font-mono">/webhooks/green-api</code> for automatic delivered/read sync.
+          Direct personalized WhatsApp reminder messages are active via Green-API. Developer plan allows up to <strong>3 recipient chats/month</strong>; click <strong>Sync Delivery</strong> or set <code className="font-mono">webhookUrl</code> to <code className="font-mono">/webhooks/green-api</code> for delivered/read receipts.
         </p>
       </div>
     )

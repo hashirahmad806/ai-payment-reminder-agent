@@ -13,6 +13,7 @@ import type {
   ReminderHistoryItem,
   RootInfoResponse,
   SummaryReportResponse,
+  SyncDeliveryResponse,
   WhatsAppStatusResponse,
 } from '../types/api'
 
@@ -241,6 +242,17 @@ export const apiClient = {
     return requestJson<WhatsAppStatusResponse>(
       settings,
       `/whatsapp/status?include_live=${includeLive ? 'true' : 'false'}`,
+    )
+  },
+
+  syncDeliveryStatuses(
+    settings: ConnectionSettings,
+    minutes = 1440,
+  ): Promise<SyncDeliveryResponse> {
+    return requestJson<SyncDeliveryResponse>(
+      settings,
+      `/reminders/sync-delivery?minutes=${minutes}`,
+      { method: 'POST' },
     )
   },
 

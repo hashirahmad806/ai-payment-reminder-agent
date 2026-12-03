@@ -179,8 +179,8 @@ function DispatchForm({
         <div className="p-3.5 rounded-xl bg-[var(--color-primary-soft)]/60 border border-emerald-200 text-xs text-[var(--color-primary-ink)] space-y-1">
           <p className="font-semibold">Green-API Direct WhatsApp Text</p>
           <p>
-            Sends the full personalized invoice reminder directly via your authorized WhatsApp instance{' '}
-            <code className="font-mono">{whatsappStatus?.display_phone_number || ''}</code> (no Meta templates needed; Developer plan allows up to 3 recipient chats/month).
+            Sends the full personalized invoice reminder directly via your authorized WhatsApp sender{' '}
+            <code className="font-mono">{whatsappStatus?.display_phone_number || ''}</code> (Developer plan allows up to 3 recipient chats/month).
           </p>
         </div>
       ) : (
@@ -308,7 +308,7 @@ function DispatchForm({
           <div className="flex items-start gap-2">
             <WarningCircle size={16} weight="fill" className="shrink-0 mt-0.5" />
             <span>
-              Reminder #{targetReminder.reminder_id} is currently <strong>failed</strong> and cannot be dispatched until re-approved. Resolve any Meta account blocker or token issue above, then re-approve to retry.
+              Reminder #{targetReminder.reminder_id} is currently <strong>failed</strong> and cannot be dispatched until re-approved. Resolve any account blocker above, then re-approve to retry.
             </span>
           </div>
           {onRetryFailedApproval && (
@@ -329,7 +329,15 @@ function DispatchForm({
           <div className="flex items-start gap-2">
             <WarningCircle size={16} weight="fill" className="shrink-0 mt-0.5" />
             <span>
-              Reminder #{targetReminder.reminder_id} was only <strong>queued with Meta API</strong> — phone delivery has NOT been confirmed by a Meta webhook yet (or may have dropped silently if webhooks were unsubscribed).
+              {isGreenApi ? (
+                <>
+                  Reminder #{targetReminder.reminder_id} was dispatched via <strong>Green-API</strong> and is awaiting a delivered/read receipt. Use <strong>Sync Delivery</strong> on Reminders to check receipt status, or re-approve below to send again.
+                </>
+              ) : (
+                <>
+                  Reminder #{targetReminder.reminder_id} was only <strong>queued with Meta API</strong> — phone delivery has NOT been confirmed by a Meta webhook yet (or may have dropped silently if webhooks were unsubscribed).
+                </>
+              )}
             </span>
           </div>
           {onRetryFailedApproval && (
@@ -366,7 +374,7 @@ function DispatchForm({
         <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
             <span className="flex items-center gap-1.5 text-[var(--color-ink)]">
-              {result.total === 0 || result.failed > 0 || anyQueuedUnconfirmed ? (
+              {result.total === 0 || result.failed > 0 || (!isGreenApi && anyQueuedUnconfirmed) ? (
                 <WarningCircle
                   size={16}
                   weight="fill"
@@ -380,17 +388,23 @@ function DispatchForm({
               <span>
                 {result.dry_run
                   ? 'Dry-Run Summary'
-                  : anyQueuedUnconfirmed
-                    ? 'Meta Queued (Delivery Unconfirmed)'
-                    : result.failed > 0
-                      ? 'Dispatch Blocked / Failed'
-                      : 'Dispatch Summary'}
+                  : isGreenApi
+                    ? result.failed > 0
+                      ? 'Green-API Dispatch Failed'
+                      : 'Sent via Green-API'
+                    : anyQueuedUnconfirmed
+                      ? 'Meta Queued (Delivery Unconfirmed)'
+                      : result.failed > 0
+                        ? 'Dispatch Blocked / Failed'
+                        : 'Dispatch Summary'}
               </span>
             </span>
             <span className="font-mono tabular-nums text-[var(--color-ink-secondary)]">
               {result.dry_run
                 ? `Total ${result.total} · Previewed ${result.sent}`
-                : `Total ${result.total} · Queued ${result.sent} · Failed ${result.failed}`}
+                : isGreenApi
+                  ? `Total ${result.total} · Sent ${result.sent} · Failed ${result.failed}`
+                  : `Total ${result.total} · Queued ${result.sent} · Failed ${result.failed}`}
             </span>
           </div>
 
@@ -402,40 +416,52 @@ function DispatchForm({
 
           {result.results.length > 0 && (
             <div className="space-y-1.5 max-h-48 overflow-y-auto">
-              {result.results.map((item) => (
-                <div
-                  key={item.reminder_id}
-                  className="p-2.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-xs flex flex-col gap-0.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--color-ink)]">
-                      #{item.reminder_id} · {item.customer_name}
-                    </span>
-                    <span className="font-mono uppercase text-[11px] font-semibold">
-                      {item.status === 'sent' && item.delivery_status === 'accepted'
-                        ? 'META QUEUED (UNCONFIRMED)'
-                        : item.delivery_status
-                          ? `${item.status} (${item.delivery_status})`
-                          : item.status}
-                    </span>
+              {result.results.map((item) => {
+                const itemGreen = item.provider === 'green_api' || isGreenApi
+                const badgeLabel =
+                  item.status === 'sent' && item.delivery_status === 'accepted' && !itemGreen
+                    ? 'META QUEUED (UNCONFIRMED)'
+                    : itemGreen && item.status === 'sent' && (item.delivery_status === 'sent' || item.delivery_status === 'accepted')
+                      ? 'SENT TO WHATSAPP'
+                      : item.delivery_status
+                        ? `${item.status} (${item.delivery_status})`
+                        : item.status
+                return (
+                  <div
+                    key={item.reminder_id}
+                    className="p-2.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-xs flex flex-col gap-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--color-ink)]">
+                        #{item.reminder_id} · {item.customer_name}
+                      </span>
+                      <span className="font-mono uppercase text-[11px] font-semibold">
+                        {badgeLabel}
+                      </span>
+                    </div>
+                    {item.message_id && (
+                      <span className="font-mono text-[11px] text-[var(--color-info-ink)] break-all">
+                        Message ID: {item.message_id}
+                      </span>
+                    )}
+                    {item.delivery_note && (
+                      <span
+                        className={[
+                          'text-[11px] break-words',
+                          itemGreen ? 'text-[var(--color-ink-muted)]' : 'text-[var(--color-warning-ink)]',
+                        ].join(' ')}
+                      >
+                        {item.delivery_note}
+                      </span>
+                    )}
+                    {item.error && (
+                      <span className="text-[11px] text-[var(--color-danger-ink)] break-words">
+                        {item.error}
+                      </span>
+                    )}
                   </div>
-                  {item.message_id && (
-                    <span className="font-mono text-[11px] text-[var(--color-info-ink)] break-all">
-                      Meta Message ID: {item.message_id}
-                    </span>
-                  )}
-                  {item.delivery_note && (
-                    <span className="text-[11px] text-[var(--color-warning-ink)] break-words">
-                      {item.delivery_note}
-                    </span>
-                  )}
-                  {item.error && (
-                    <span className="text-[11px] text-[var(--color-danger-ink)] break-words">
-                      {item.error}
-                    </span>
-                  )}
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
 
@@ -498,7 +524,11 @@ export function DispatchModal({
           ? `WhatsApp Dispatch — Reminder #${targetReminder.reminder_id}`
           : `Batch WhatsApp Dispatch (${approvedCount} Approved)`
       }
-      subtitle="Run a zero-cost dry-run preview first or dispatch an approved template via Meta WhatsApp Cloud API."
+      subtitle={
+        whatsappStatus?.provider === 'green_api'
+          ? 'Run a zero-cost dry-run preview first or dispatch directly to WhatsApp via Green-API.'
+          : 'Run a zero-cost dry-run preview first or dispatch an approved template via Meta WhatsApp Cloud API.'
+      }
     >
       {open && (
         <DispatchForm

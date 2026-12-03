@@ -57,6 +57,7 @@ export default function App() {
   const [loadingWorkspace, setLoadingWorkspace] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [creatingDrafts, setCreatingDrafts] = useState(false)
+  const [syncingDelivery, setSyncingDelivery] = useState(false)
 
   const [summary, setSummary] = useState<SummaryReportResponse | null>(null)
   const [duePayments, setDuePayments] = useState<DuePaymentItem[]>([])
@@ -272,6 +273,23 @@ export default function App() {
     }
   }
 
+  async function handleSyncDelivery() {
+    setSyncingDelivery(true)
+    try {
+      const res = await apiClient.syncDeliveryStatuses(settings)
+      showToast(
+        'success',
+        `Synced WhatsApp receipts: checked ${res.checked}, updated ${res.updated}.`,
+      )
+      await loadWorkspace(true)
+      setRefreshNonce((n) => n + 1)
+    } catch (err) {
+      handleApiError(err)
+    } finally {
+      setSyncingDelivery(false)
+    }
+  }
+
   const approvedCount = reminders.filter((item) => item.status === 'approved').length
   const liveDispatchTarget = dispatchTarget
     ? (reminders.find((item) => item.reminder_id === dispatchTarget.reminder_id) ??
@@ -383,6 +401,7 @@ export default function App() {
               loading={loadingWorkspace}
               reminders={reminders}
               whatsappStatus={whatsappStatus}
+              syncingDelivery={syncingDelivery}
               statusFilter={reminderStatusFilter}
               onStatusFilterChange={setReminderStatusFilter}
               onReviewReminder={(reminder) => {
@@ -401,6 +420,7 @@ export default function App() {
                 setDispatchError(null)
                 setDispatchOpen(true)
               }}
+              onSyncDelivery={() => void handleSyncDelivery()}
             />
           )}
 

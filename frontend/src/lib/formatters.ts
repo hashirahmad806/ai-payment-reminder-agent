@@ -56,6 +56,7 @@ export function resolveReminderDeliveryBadge(item: {
   if (status === 'sent') {
     if (delivery === 'delivered') return 'delivered'
     if (delivery === 'read') return 'read'
+    if (delivery === 'sent') return 'sent_whatsapp'
     return 'queued_unconfirmed'
   }
   return status

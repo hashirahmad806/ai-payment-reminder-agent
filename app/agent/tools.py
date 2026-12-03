@@ -198,11 +198,22 @@ def build_agent_tools(
                 "results": summary.results,
             }
             if not dry_run and summary.total > 0 and summary.sent > 0:
-                payload["delivery_confirmed"] = False
-                payload["delivery_summary_note"] = (
-                    f"{summary.sent} reminder(s) were ONLY accepted/queued by Meta Cloud API "
-                    "(delivery to the customer's WhatsApp phone is NOT confirmed yet until Meta webhook delivers 'delivered')."
+                used_provider = (
+                    str(summary.results[0].get("provider") or "")
+                    if summary.results
+                    else ""
                 )
+                payload["delivery_confirmed"] = False
+                if used_provider == "green_api":
+                    payload["delivery_summary_note"] = (
+                        f"{summary.sent} reminder(s) were sent to WhatsApp via Green-API "
+                        "(check /webhooks/green-api or /reminders/sync-delivery for delivered/read receipts)."
+                    )
+                else:
+                    payload["delivery_summary_note"] = (
+                        f"{summary.sent} reminder(s) were ONLY accepted/queued by Meta Cloud API "
+                        "(delivery to the customer's WhatsApp phone is NOT confirmed yet until Meta webhook delivers 'delivered')."
+                    )
             return payload
         except Exception as exc:
             return {"error": str(exc)}

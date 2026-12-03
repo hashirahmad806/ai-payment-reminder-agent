@@ -633,6 +633,11 @@ def test_green_api_status_and_webhook_endpoint(monkeypatch) -> None:
                     "outgoingMessageWebhook": "yes",
                 },
             )
+        if "/lastOutgoingMessages/" in url:
+            return httpx.Response(
+                200,
+                json=[{"idMessage": "BAE5GREEN99", "statusMessage": "read"}],
+            )
         return httpx.Response(404)
 
     green_client = GreenAPIClient(
@@ -691,3 +696,22 @@ def test_green_api_status_and_webhook_endpoint(monkeypatch) -> None:
         hist = client.get("/reminders", params={"status": "failed"}).json()["reminders"]
         assert len(hist) == 1
         assert "noaccount" in hist[0]["failure_reason"]
+
+        # Re-approve failed reminder and test manual Green-API journal sync endpoint
+        client.post(
+            "/reminders/1/approval",
+            json={"decision": "approved", "reviewer_confirmed": True, "allow_retry_failed": True},
+        )
+        with session_factory() as session:
+            r = session.get(Reminder, 1)
+            r.status = "sent"
+            r.whatsapp_message_id = "BAE5GREEN99"
+            r.delivery_status = "sent"
+            session.commit()
+
+        sync_res = client.post("/reminders/sync-delivery")
+        assert sync_res.status_code == 200
+        assert sync_res.json()["provider"] == "green_api"
+        assert sync_res.json()["updated"] == 1
+        synced_hist = client.get("/reminders", params={"status": "sent"}).json()["reminders"]
+        assert synced_hist[0]["delivery_status"] == "read"

@@ -634,6 +634,7 @@ def test_green_api_client_send_quota_preflight_and_token_scrubbing(monkeypatch) 
     )
     assert ok_res.sent == 1
     assert ok_res.results[0]["provider"] == "green_api"
+    assert ok_res.results[0]["delivery_status"] == "sent"
     assert ok_res.results[0]["message_id"] == "BAE5GREEN123"
     assert captured_green_posts[0]["chatId"] == "923705105561@c.us"
     assert "INV-2026-021" in captured_green_posts[0]["message"]

@@ -10,6 +10,7 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   pending: 'warning',
   accepted: 'warning',
   queued_unconfirmed: 'warning',
+  sent_whatsapp: 'info',
   sent: 'info',
   upcoming: 'emerald',
   approved: 'emerald',
@@ -48,8 +49,9 @@ interface StatusBadgeProps {
 const STATUS_LABELS: Record<string, string> = {
   accepted: 'Queued (Unconfirmed)',
   queued_unconfirmed: 'Queued (Unconfirmed)',
-  sent: 'Queued (Unconfirmed)',
-  blocked: 'Blocked by Meta',
+  sent_whatsapp: 'Sent to WhatsApp',
+  sent: 'Sent to WhatsApp',
+  blocked: 'Delivery Blocked',
   delivered: 'Delivered',
   read: 'Read',
 }

@@ -167,6 +167,7 @@ export interface DispatchResultItem {
   recipient?: string
   status: 'dry_run' | 'sent' | 'failed'
   delivery_status?: string
+  provider?: 'meta' | 'green_api' | string
   accepted_by_meta?: boolean
   delivery_confirmed?: boolean
   webhook_configured?: boolean
@@ -175,6 +176,12 @@ export interface DispatchResultItem {
   delivery_note?: string
   message_id?: string
   error?: string
+}
+
+export interface SyncDeliveryResponse {
+  provider: string
+  checked: number
+  updated: number
 }
 
 export interface DispatchSummaryResponse {

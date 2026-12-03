@@ -40,7 +40,10 @@ from app.database.connection import (
 from app.database.models import Base, Customer
 from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient
 from app.schemas.reminder import ReminderDispatchSummary
-from app.services.reminder_service import send_approved_reminders
+from app.services.reminder_service import (
+    send_approved_reminders,
+    sync_green_api_delivery_statuses,
+)
 from app.services.webhook_service import (
     process_green_api_webhook_payload,
     process_whatsapp_webhook_payload,
@@ -448,12 +451,35 @@ def create_app(
         dependencies=[Depends(require_api_key)],
     )
     def whatsapp_status(include_live: bool = True) -> dict[str, Any]:
-        """Inspect WhatsApp env readiness, Meta health_status blockers, webhooks, and approved templates."""
+        """Inspect WhatsApp env readiness, active provider health, blockers, webhooks, and templates."""
         return get_whatsapp_diagnostics(
             client=whatsapp_client,
             include_live_check=include_live,
             include_templates=True,
         )
+
+    @fastapi_app.post(
+        "/reminders/sync-delivery",
+        tags=["Reminders"],
+        dependencies=[Depends(require_api_key)],
+    )
+    def sync_delivery_statuses(minutes: int = Query(default=1440, ge=1, le=43200)) -> dict[str, Any]:
+        """Sync recent Green-API outgoing delivery receipts ('sent'/'delivered'/'read') into reminder records."""
+        if get_whatsapp_provider() != "green_api" and not isinstance(whatsapp_client, GreenAPIClient):
+            return {"provider": "meta", "checked": 0, "updated": 0}
+        try:
+            green_client = whatsapp_client if isinstance(whatsapp_client, GreenAPIClient) else None
+            counts = sync_green_api_delivery_statuses(
+                minutes=minutes,
+                client=green_client,
+                session_factory=session_factory,
+            )
+            return {"provider": "green_api", **counts}
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
 
     @fastapi_app.get(
         "/reports/summary",
