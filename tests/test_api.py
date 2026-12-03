@@ -583,3 +583,111 @@ def test_whatsapp_status_endpoint_and_retry_unconfirmed_approval(monkeypatch) ->
             },
         )
         assert retry_blocked.status_code == 400
+
+
+def test_green_api_status_and_webhook_endpoint(monkeypatch) -> None:
+    from app.config.settings import GreenAPISettings
+    from app.integrations.whatsapp.green_api import GreenAPIClient
+
+    test_engine, session_factory = _make_memory_db()
+    monkeypatch.setenv("WHATSAPP_PROVIDER", "green_api")
+    monkeypatch.setenv("GREEN_API_WEBHOOK_TOKEN", "green-hook-secret")
+
+    with session_factory() as session:
+        session.add(Customer(customer_id="C021", full_name="Hashir Ahmad", phone="+923705105561", email=None))
+        session.add(
+            Payment(
+                payment_id="P021",
+                customer_id="C021",
+                invoice_number="INV-2026-021",
+                amount=25000.0,
+                currency="PKR",
+                due_date=date.today(),
+                status="pending",
+            )
+        )
+        session.add(
+            Reminder(
+                customer_id="C021",
+                payment_id="P021",
+                reminder_type="due_today",
+                status="sent",
+                whatsapp_message_id="BAE5GREEN99",
+                delivery_status="accepted",
+            )
+        )
+        session.commit()
+
+    def green_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/getStateInstance/" in url:
+            return httpx.Response(200, json={"stateInstance": "authorized"})
+        if "/getWaSettings/" in url:
+            return httpx.Response(200, json={"phone": "923294222504"})
+        if "/getSettings/" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "wid": "923294222504@c.us",
+                    "webhookUrl": "https://example.com/webhooks/green-api",
+                    "outgoingMessageWebhook": "yes",
+                },
+            )
+        return httpx.Response(404)
+
+    green_client = GreenAPIClient(
+        settings=GreenAPISettings(
+            api_url="https://7107.api.greenapi.com",
+            id_instance="710722822859",
+            api_token_instance=SecretStr("green-secret"),
+            webhook_token=SecretStr("green-hook-secret"),
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(green_handler)),
+    )
+
+    test_app = create_app(
+        session_factory=session_factory,
+        target_engine=test_engine,
+        whatsapp_client=green_client,
+        seed_from_excel=False,
+        api_key="",
+    )
+
+    with TestClient(test_app) as client:
+        status_res = client.get("/whatsapp/status")
+        assert status_res.status_code == 200
+        diag = status_res.json()
+        assert diag["provider"] == "green_api"
+        assert diag["can_send_message"] == "AVAILABLE"
+        assert diag["ready_for_live_delivery"] is True
+        assert diag["display_phone_number"] == "+923294222504"
+
+        # Invalid Bearer token blocked
+        bad_wh = client.post(
+            "/webhooks/green-api",
+            json={"typeWebhook": "outgoingMessageStatus", "idMessage": "BAE5GREEN99", "status": "delivered"},
+            headers={"Authorization": "Bearer wrong-token"},
+        )
+        assert bad_wh.status_code == 403
+
+        # Valid delivered status updates delivery_status cleanly
+        ok_wh = client.post(
+            "/webhooks/green-api",
+            json={"typeWebhook": "outgoingMessageStatus", "idMessage": "BAE5GREEN99", "status": "delivered"},
+            headers={"Authorization": "Bearer green-hook-secret"},
+        )
+        assert ok_wh.status_code == 200
+        assert ok_wh.json()["updated"] == 1
+
+        # noAccount callback marks reminder failed cleanly
+        fail_wh = client.post(
+            "/webhooks/green-api",
+            json={"typeWebhook": "outgoingMessageStatus", "idMessage": "BAE5GREEN99", "status": "noAccount"},
+            headers={"Authorization": "Bearer green-hook-secret"},
+        )
+        assert fail_wh.status_code == 200
+        assert fail_wh.json()["failed_updates"] == 1
+
+        hist = client.get("/reminders", params={"status": "failed"}).json()["reminders"]
+        assert len(hist) == 1
+        assert "noaccount" in hist[0]["failure_reason"]

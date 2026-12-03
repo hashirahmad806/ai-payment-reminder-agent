@@ -24,7 +24,12 @@ from app.agent.executor import (
     iter_agent_stream_events,
     run_agent_instruction,
 )
-from app.config.settings import get_llm_settings, get_whatsapp_settings
+from app.config.settings import (
+    get_green_api_settings,
+    get_llm_settings,
+    get_whatsapp_provider,
+    get_whatsapp_settings,
+)
 from app.data.excel_reader import DEFAULT_WORKBOOK_PATH
 from app.data.importer import import_excel_data
 from app.database.connection import (
@@ -33,10 +38,11 @@ from app.database.connection import (
     ensure_reminder_delivery_columns,
 )
 from app.database.models import Base, Customer
-from app.integrations.whatsapp.client import WhatsAppClient
+from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient
 from app.schemas.reminder import ReminderDispatchSummary
 from app.services.reminder_service import send_approved_reminders
 from app.services.webhook_service import (
+    process_green_api_webhook_payload,
     process_whatsapp_webhook_payload,
     verify_webhook_signature,
 )
@@ -128,14 +134,28 @@ def _config_status_snapshot() -> dict[str, Any]:
         llm_provider = None
         llm_model = None
 
+    try:
+        provider = get_whatsapp_provider()
+    except ValueError:
+        provider = "meta"
+
     whatsapp = get_whatsapp_settings(require_configured=False)
+    green_api = get_green_api_settings(require_configured=False)
+    is_green = provider == "green_api"
     return {
         "llm_configured": llm_ready,
         "llm_provider": llm_provider,
         "llm_model": llm_model,
-        "whatsapp_configured": whatsapp.is_configured,
-        "whatsapp_webhook_configured": bool(whatsapp.webhook_verify_token.strip()),
-        "whatsapp_default_template": whatsapp.default_template_name.strip() or None,
+        "whatsapp_provider": provider,
+        "whatsapp_configured": green_api.is_configured if is_green else whatsapp.is_configured,
+        "whatsapp_webhook_configured": (
+            bool(green_api.webhook_token.get_secret_value().strip())
+            if is_green
+            else bool(whatsapp.webhook_verify_token.strip())
+        ),
+        "whatsapp_default_template": (
+            None if is_green else (whatsapp.default_template_name.strip() or None)
+        ),
     }
 
 
@@ -149,7 +169,7 @@ def _parse_cors_origins() -> list[str]:
 def create_app(
     session_factory: Callable[[], Session] = SessionLocal,
     target_engine: Engine = engine,
-    whatsapp_client: WhatsAppClient | None = None,
+    whatsapp_client: WhatsAppClient | GreenAPIClient | None = None,
     agent: Any = None,
     seed_from_excel: bool = True,
     workbook_path: Path | None = None,
@@ -586,6 +606,43 @@ def create_app(
             ) from exc
 
         result = process_whatsapp_webhook_payload(
+            payload,
+            session_factory=session_factory,
+        )
+        return {"status": "ok", **result}
+
+    @fastapi_app.post(
+        "/webhooks/green-api",
+        tags=["Webhooks"],
+    )
+    async def receive_green_api_webhook(request: Request) -> dict[str, Any]:
+        """Ingest async Green-API outgoing delivery status updates (sent, delivered, read, failed)."""
+        expected_token = get_green_api_settings(
+            require_configured=False
+        ).webhook_token.get_secret_value().strip()
+        if expected_token:
+            auth_header = (request.headers.get("Authorization") or "").strip()
+            provided = (
+                auth_header[7:].strip()
+                if auth_header.lower().startswith("bearer ")
+                else auth_header
+            )
+            if not provided or not hmac.compare_digest(provided, expected_token):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Invalid Green-API webhook authorization token.",
+                )
+
+        raw_body = await request.body()
+        try:
+            payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid JSON Green-API webhook payload.",
+            ) from exc
+
+        result = process_green_api_webhook_payload(
             payload,
             session_factory=session_factory,
         )

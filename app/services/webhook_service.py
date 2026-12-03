@@ -119,3 +119,52 @@ def process_whatsapp_webhook_payload(
         "updated": updated,
         "failed_updates": failed_updates,
     }
+
+
+def process_green_api_webhook_payload(
+    payload: dict[str, Any],
+    session_factory: Callable[[], Session] = SessionLocal,
+) -> dict[str, int]:
+    """Update reminder delivery status and failures from Green-API outgoing webhooks."""
+    if not isinstance(payload, dict):
+        return {"processed": 0, "updated": 0, "failed_updates": 0, "quota_exceeded": 0}
+
+    event_type = str(payload.get("typeWebhook") or "").strip()
+    if event_type == "quotaExceeded":
+        return {"processed": 1, "updated": 0, "failed_updates": 0, "quota_exceeded": 1}
+
+    if event_type != "outgoingMessageStatus":
+        return {"processed": 0, "updated": 0, "failed_updates": 0, "quota_exceeded": 0}
+
+    message_id = str(payload.get("idMessage") or "").strip()
+    delivery_state = str(payload.get("status") or "").strip().lower()
+    if not message_id or not delivery_state:
+        return {"processed": 0, "updated": 0, "failed_updates": 0, "quota_exceeded": 0}
+
+    failed_updates = 0
+    updated = 0
+    with session_factory() as session:
+        reminder = (
+            session.query(Reminder)
+            .filter(Reminder.whatsapp_message_id == message_id)
+            .first()
+        )
+        if reminder is not None:
+            reminder.delivery_status = delivery_state
+            if delivery_state in {"failed", "noaccount", "notingroup"}:
+                reminder.status = "failed"
+                reminder.failure_reason = (
+                    f"Green-API reported delivery failure ({delivery_state})."
+                )
+                failed_updates = 1
+            elif delivery_state in {"delivered", "read"}:
+                reminder.failure_reason = None
+            session.commit()
+            updated = 1
+
+    return {
+        "processed": 1,
+        "updated": updated,
+        "failed_updates": failed_updates,
+        "quota_exceeded": 0,
+    }

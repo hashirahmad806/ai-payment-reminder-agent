@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal, ensure_reminder_delivery_columns
 from app.database.models import Customer, Payment, Reminder
-from app.integrations.whatsapp.client import WhatsAppClient
+from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient, get_active_whatsapp_client
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.schemas.reminder import ReminderDispatchSummary
 from app.services.message_service import generate_reminder_message
@@ -93,11 +93,23 @@ def _resolve_template_dispatch(
 
 def _build_acceptance_note(
     *,
+    provider: str,
     dispatch_mode: str,
     webhook_configured: bool,
     is_test_number: bool,
 ) -> str:
-    """Build an explicit honesty notice distinguishing Meta API queueing from phone delivery."""
+    """Build an explicit honesty notice distinguishing API queueing from phone delivery."""
+    if provider == "green_api":
+        webhook_clause = (
+            "Green-API webhook will confirm 'delivered' or 'read' asynchronously."
+            if webhook_configured
+            else "Configure /webhooks/green-api in Green-API Settings to receive 'delivered'/'read' status updates."
+        )
+        return (
+            "Accepted into Green-API outgoing queue for direct WhatsApp delivery (idMessage returned). "
+            f"{webhook_clause} Developer plan supports up to 3 recipient chats/month."
+        )
+
     webhook_clause = (
         "Meta webhook will confirm 'delivered' or update 'failed' asynchronously."
         if webhook_configured
@@ -127,11 +139,12 @@ def send_approved_reminders(
     language_code: str = "en_US",
     reminder_id: int | None = None,
     verbose: bool = True,
-    client: WhatsAppClient | None = None,
+    client: WhatsAppClient | GreenAPIClient | None = None,
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> ReminderDispatchSummary:
-    """Send approved reminders (or one reminder_id) via Meta WhatsApp Cloud API."""
-    whatsapp_client = None if dry_run else (client or WhatsAppClient())
+    """Send approved reminders (or one reminder_id) via active WhatsApp provider."""
+    whatsapp_client = None if dry_run else (client or get_active_whatsapp_client())
+    provider = getattr(whatsapp_client, "provider_name", "meta") if whatsapp_client else "meta"
 
     sent_count = 0
     failed_count = 0
@@ -220,11 +233,14 @@ def send_approved_reminders(
             if isinstance(live_diagnostics, dict)
             else None
         )
-        webhook_configured = bool(
-            whatsapp_client is not None
-            and whatsapp_client.settings.webhook_verify_token.strip()
-            and meta_sub is not False
-        )
+        if provider == "green_api":
+            webhook_configured = bool(meta_sub)
+        else:
+            webhook_configured = bool(
+                isinstance(whatsapp_client, WhatsAppClient)
+                and whatsapp_client.settings.webhook_verify_token.strip()
+                and meta_sub is not False
+            )
 
         for reminder, payment, customer in approved_reminders:
             current_reminder_id = reminder.reminder_id
@@ -251,43 +267,51 @@ def send_approved_reminders(
                     continue
 
                 assert whatsapp_client is not None
-                explicit_template = (template_name or "").strip()
-                effective_template = (
-                    explicit_template
-                    or whatsapp_client.settings.default_template_name.strip()
-                )
-                requested_language = (
-                    (language_code or "").strip()
-                    if explicit_template
-                    else (
-                        whatsapp_client.settings.default_template_language
-                        or language_code
-                        or "en_US"
-                    ).strip()
-                ) or "en_US"
-
-                if effective_template:
-                    resolved_language, body_params = _resolve_template_dispatch(
-                        effective_template=effective_template,
-                        requested_language=requested_language,
-                        use_default_language=not explicit_template,
-                        customer=customer,
-                        payment=payment,
-                        templates_catalog=templates_catalog,
-                    )
-                    result = whatsapp_client.send_template_message(
-                        recipient_phone=normalized_phone,
-                        template_name=effective_template,
-                        language_code=resolved_language,
-                        body_parameters=body_params,
-                    )
-                    dispatch_mode = "template"
-                else:
+                if isinstance(whatsapp_client, GreenAPIClient):
+                    effective_template = ""
                     result = whatsapp_client.send_text_message(
                         recipient_phone=normalized_phone,
                         body=message,
                     )
                     dispatch_mode = "text"
+                else:
+                    explicit_template = (template_name or "").strip()
+                    effective_template = (
+                        explicit_template
+                        or whatsapp_client.settings.default_template_name.strip()
+                    )
+                    requested_language = (
+                        (language_code or "").strip()
+                        if explicit_template
+                        else (
+                            whatsapp_client.settings.default_template_language
+                            or language_code
+                            or "en_US"
+                        ).strip()
+                    ) or "en_US"
+
+                    if effective_template:
+                        resolved_language, body_params = _resolve_template_dispatch(
+                            effective_template=effective_template,
+                            requested_language=requested_language,
+                            use_default_language=not explicit_template,
+                            customer=customer,
+                            payment=payment,
+                            templates_catalog=templates_catalog,
+                        )
+                        result = whatsapp_client.send_template_message(
+                            recipient_phone=normalized_phone,
+                            template_name=effective_template,
+                            language_code=resolved_language,
+                            body_parameters=body_params,
+                        )
+                        dispatch_mode = "template"
+                    else:
+                        result = whatsapp_client.send_text_message(
+                            recipient_phone=normalized_phone,
+                            body=message,
+                        )
+                        dispatch_mode = "text"
 
                 reminder.status = "sent"
                 reminder.sent_at = datetime.now()
@@ -302,12 +326,14 @@ def send_approved_reminders(
                     "recipient": result.recipient,
                     "status": "sent",
                     "delivery_status": "accepted",
+                    "provider": provider,
                     "accepted_by_meta": True,
                     "delivery_confirmed": False,
                     "webhook_configured": webhook_configured,
                     "dispatch_mode": dispatch_mode,
                     "message_id": result.message_id,
                     "delivery_note": _build_acceptance_note(
+                        provider=provider,
                         dispatch_mode=dispatch_mode,
                         webhook_configured=webhook_configured,
                         is_test_number=is_test_number,

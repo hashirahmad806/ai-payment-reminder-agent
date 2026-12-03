@@ -79,6 +79,7 @@ function DispatchForm({
     (t) => !t.has_media_header,
   )
 
+  const isGreenApi = whatsappStatus?.provider === 'green_api'
   const isTargetApproved = targetReminder ? targetReminder.status === 'approved' : approvedCount > 0
   const isTargetFailed = targetReminder?.status === 'failed'
   const isTargetConfirmedDelivered =
@@ -130,11 +131,15 @@ function DispatchForm({
         <div className="p-3.5 rounded-xl bg-[var(--color-danger-soft)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-ink)] space-y-1">
           <div className="flex items-center gap-2 font-bold">
             <WarningCircle size={16} weight="fill" className="shrink-0" />
-            <span>Meta Cloud API Blocked Outbound Sending</span>
+            <span>
+              {isGreenApi
+                ? 'Green-API Instance Not Authorized'
+                : 'Meta Cloud API Blocked Outbound Sending'}
+            </span>
           </div>
           {whatsappStatus.blockers.map((b, idx) => (
             <p key={`${b.entity_type}-${idx}`}>
-              <strong>{b.error_code ? `Meta ${b.error_code}` : b.entity_type}:</strong> {b.message}
+              <strong>{b.error_code ? `Error ${b.error_code}` : b.entity_type}:</strong> {b.message}
               {b.solution ? ` (${b.solution})` : ''}
             </p>
           ))}
@@ -170,119 +175,129 @@ function DispatchForm({
         </button>
       </div>
 
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--color-ink)]">
-            WhatsApp Message Format
-          </span>
-          <div className="flex items-center gap-1 bg-[var(--color-surface-subtle)] p-0.5 rounded-lg border border-[var(--color-border)]">
-            <button
-              type="button"
-              onClick={() => {
-                setUseTemplate(true)
-                if (!templateName) {
-                  setTemplateName(initialTemplate.name)
-                  setLanguageCode(initialTemplate.language)
-                }
-              }}
-              className={[
-                'px-2.5 py-1 rounded-md text-[11px] font-medium transition-all',
-                useTemplate
-                  ? 'bg-[var(--color-surface)] text-[var(--color-ink)] font-semibold shadow-xs'
-                  : 'text-[var(--color-ink-muted)]',
-              ].join(' ')}
-            >
-              Meta Template (Recommended)
-            </button>
-            <button
-              type="button"
-              onClick={() => setUseTemplate(false)}
-              className={[
-                'px-2.5 py-1 rounded-md text-[11px] font-medium transition-all',
-                !useTemplate
-                  ? 'bg-[var(--color-surface)] text-[var(--color-ink)] font-semibold shadow-xs'
-                  : 'text-[var(--color-ink-muted)]',
-              ].join(' ')}
-            >
-              Free-Form Text (24h Only)
-            </button>
-          </div>
+      {isGreenApi ? (
+        <div className="p-3.5 rounded-xl bg-[var(--color-primary-soft)]/60 border border-emerald-200 text-xs text-[var(--color-primary-ink)] space-y-1">
+          <p className="font-semibold">Green-API Direct WhatsApp Text</p>
+          <p>
+            Sends the full personalized invoice reminder directly via your authorized WhatsApp instance{' '}
+            <code className="font-mono">{whatsappStatus?.display_phone_number || ''}</code> (no Meta templates needed; Developer plan allows up to 3 recipient chats/month).
+          </p>
         </div>
-
-        {useTemplate ? (
-          <div className="space-y-2.5 p-3 rounded-xl bg-[var(--color-surface-subtle)]/70 border border-[var(--color-border)]">
-            {usableTemplates.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-[var(--color-ink-muted)]">Approved on Meta:</span>
-                {usableTemplates.map((tpl) => {
-                  const selected =
-                    templateName.trim().toLowerCase() === tpl.name.toLowerCase() &&
-                    languageCode.trim() === tpl.language
-                  return (
-                    <button
-                      key={`${tpl.name}-${tpl.language}`}
-                      type="button"
-                      onClick={() => {
-                        setTemplateName(tpl.name)
-                        setLanguageCode(tpl.language)
-                      }}
-                      className={[
-                        'text-[11px] font-mono px-2 py-0.5 rounded border transition-colors',
-                        selected
-                          ? 'bg-[var(--color-primary-soft)] border-emerald-300 text-[var(--color-primary-ink)] font-semibold'
-                          : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-subtle)]',
-                      ].join(' ')}
-                    >
-                      {tpl.name} ({tpl.language})
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="dispatch-template"
-                  className="text-xs font-semibold text-[var(--color-ink)] block"
-                >
-                  Meta Template Name
-                </label>
-                <input
-                  id="dispatch-template"
-                  type="text"
-                  value={templateName}
-                  onChange={(event) => setTemplateName(event.target.value)}
-                  placeholder="reminder or hello_world"
-                  className="w-full h-9 px-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-mono text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-primary)]"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="dispatch-lang"
-                  className="text-xs font-semibold text-[var(--color-ink)] block"
-                >
-                  Locale Code (e.g. en / en_US)
-                </label>
-                <input
-                  id="dispatch-lang"
-                  type="text"
-                  value={languageCode}
-                  onChange={(event) => setLanguageCode(event.target.value)}
-                  placeholder="en_US"
-                  className="w-full h-9 px-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-mono text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-primary)]"
-                />
-              </div>
+      ) : (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--color-ink)]">
+              WhatsApp Message Format
+            </span>
+            <div className="flex items-center gap-1 bg-[var(--color-surface-subtle)] p-0.5 rounded-lg border border-[var(--color-border)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setUseTemplate(true)
+                  if (!templateName) {
+                    setTemplateName(initialTemplate.name)
+                    setLanguageCode(initialTemplate.language)
+                  }
+                }}
+                className={[
+                  'px-2.5 py-1 rounded-md text-[11px] font-medium transition-all',
+                  useTemplate
+                    ? 'bg-[var(--color-surface)] text-[var(--color-ink)] font-semibold shadow-xs'
+                    : 'text-[var(--color-ink-muted)]',
+                ].join(' ')}
+              >
+                Meta Template (Recommended)
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseTemplate(false)}
+                className={[
+                  'px-2.5 py-1 rounded-md text-[11px] font-medium transition-all',
+                  !useTemplate
+                    ? 'bg-[var(--color-surface)] text-[var(--color-ink)] font-semibold shadow-xs'
+                    : 'text-[var(--color-ink-muted)]',
+                ].join(' ')}
+              >
+                Free-Form Text (24h Only)
+              </button>
             </div>
           </div>
-        ) : (
-          <p className="text-xs text-[var(--color-danger-ink)] bg-[var(--color-danger-soft)] border border-[var(--color-danger-border)] rounded-xl p-3">
-            <strong>24-Hour Window Warning (Meta 131047):</strong> Free-form text ONLY arrives if this customer messaged your WhatsApp number within the last 24 hours. Otherwise Meta returns HTTP 200 OK and silently drops delivery. Switch to <strong>Meta Template</strong> above unless testing an active reply window.
-          </p>
-        )}
-      </div>
 
-      {!dryRun && isTargetApproved && useTemplate && !isMetaBlocked && (
+          {useTemplate ? (
+            <div className="space-y-2.5 p-3 rounded-xl bg-[var(--color-surface-subtle)]/70 border border-[var(--color-border)]">
+              {usableTemplates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--color-ink-muted)]">Approved on Meta:</span>
+                  {usableTemplates.map((tpl) => {
+                    const selected =
+                      templateName.trim().toLowerCase() === tpl.name.toLowerCase() &&
+                      languageCode.trim() === tpl.language
+                    return (
+                      <button
+                        key={`${tpl.name}-${tpl.language}`}
+                        type="button"
+                        onClick={() => {
+                          setTemplateName(tpl.name)
+                          setLanguageCode(tpl.language)
+                        }}
+                        className={[
+                          'text-[11px] font-mono px-2 py-0.5 rounded border transition-colors',
+                          selected
+                            ? 'bg-[var(--color-primary-soft)] border-emerald-300 text-[var(--color-primary-ink)] font-semibold'
+                            : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-subtle)]',
+                        ].join(' ')}
+                      >
+                        {tpl.name} ({tpl.language})
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="dispatch-template"
+                    className="text-xs font-semibold text-[var(--color-ink)] block"
+                  >
+                    Meta Template Name
+                  </label>
+                  <input
+                    id="dispatch-template"
+                    type="text"
+                    value={templateName}
+                    onChange={(event) => setTemplateName(event.target.value)}
+                    placeholder="reminder or hello_world"
+                    className="w-full h-9 px-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-mono text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-primary)]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="dispatch-lang"
+                    className="text-xs font-semibold text-[var(--color-ink)] block"
+                  >
+                    Locale Code (e.g. en / en_US)
+                  </label>
+                  <input
+                    id="dispatch-lang"
+                    type="text"
+                    value={languageCode}
+                    onChange={(event) => setLanguageCode(event.target.value)}
+                    placeholder="en_US"
+                    className="w-full h-9 px-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-mono text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-primary)]"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--color-danger-ink)] bg-[var(--color-danger-soft)] border border-[var(--color-danger-border)] rounded-xl p-3">
+              <strong>24-Hour Window Warning (Meta 131047):</strong> Free-form text ONLY arrives if this customer messaged your WhatsApp number within the last 24 hours. Otherwise Meta returns HTTP 200 OK and silently drops delivery. Switch to <strong>Meta Template</strong> above unless testing an active reply window.
+            </p>
+          )}
+        </div>
+      )}
+
+      {!dryRun && isTargetApproved && useTemplate && !isMetaBlocked && !isGreenApi && (
         <p className="text-xs text-[var(--color-warning-ink)] bg-[var(--color-warning-soft)] border border-[var(--color-warning-border)] rounded-xl p-3">
           Live mode queues messages with Meta Cloud API. Actual phone delivery requires an active WABA payment method, recipient OTP verification if using Test Number, and Meta Webhook setup to confirm delivery.
         </p>
@@ -436,7 +451,7 @@ function DispatchForm({
         </Button>
         <Button
           variant={dryRun ? 'secondary' : 'primary'}
-          disabled={!isTargetApproved || (useTemplate && !templateName.trim())}
+          disabled={!isTargetApproved || (!isGreenApi && useTemplate && !templateName.trim())}
           loading={submitting}
           icon={
             dryRun ? (
@@ -449,8 +464,8 @@ function DispatchForm({
             onDispatch({
               dry_run: dryRun,
               reminder_id: targetReminder?.reminder_id ?? null,
-              template_name: useTemplate ? templateName.trim() || null : null,
-              language_code: useTemplate ? languageCode.trim() || 'en_US' : 'en_US',
+              template_name: !isGreenApi && useTemplate ? templateName.trim() || null : null,
+              language_code: !isGreenApi && useTemplate ? languageCode.trim() || 'en_US' : 'en_US',
             })
           }
         >

@@ -21,6 +21,7 @@ export interface HealthResponse {
   llm_configured: boolean
   llm_provider: string | null
   llm_model: string | null
+  whatsapp_provider?: string
   whatsapp_configured: boolean
   whatsapp_webhook_configured?: boolean
   whatsapp_default_template?: string | null
@@ -35,6 +36,7 @@ export interface RootInfoResponse {
   llm_configured: boolean
   llm_provider: string | null
   llm_model: string | null
+  whatsapp_provider?: string
   whatsapp_configured: boolean
   whatsapp_webhook_configured?: boolean
   whatsapp_default_template?: string | null
@@ -59,6 +61,7 @@ export interface WhatsAppDiagnosticIssue {
 }
 
 export interface WhatsAppStatusResponse {
+  provider?: 'meta' | 'green_api' | string
   configured: boolean
   api_version: string
   phone_number_id: string | null

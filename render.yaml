@@ -21,6 +21,11 @@ services:
       - key: MODEL
         value: openai/gpt-oss-120b
       # Optional overrides on Render Dashboard -> Environment:
+      # - key: WHATSAPP_PROVIDER                  # 'green_api' or 'meta'
+      # - key: GREEN_API_URL                      # e.g. https://7107.api.greenapi.com
+      # - key: GREEN_API_ID_INSTANCE              # Green-API instance ID
+      # - key: GREEN_API_TOKEN_INSTANCE           # Green-API instance API token
+      # - key: GREEN_API_WEBHOOK_TOKEN            # Optional Bearer token for POST /webhooks/green-api
       # - key: WHATSAPP_DEFAULT_TEMPLATE_NAME     # Approved Meta template name (e.g. reminder or hello_world)
       # - key: WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE # Meta template locale (e.g. en or en_US)
       # - key: WHATSAPP_WEBHOOK_VERIFY_TOKEN      # Verify token for GET/POST /webhooks/whatsapp callbacks

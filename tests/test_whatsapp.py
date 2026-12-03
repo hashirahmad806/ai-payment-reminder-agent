@@ -519,3 +519,121 @@ def test_named_template_payload_and_meta_health_blocker_preflight() -> None:
     assert expired_diag["can_send_message"] == "BLOCKED"
     assert expired_diag["blockers"][0]["entity_type"] == "AUTH"
     assert expired_diag["blockers"][0]["error_code"] == 190
+
+
+def test_green_api_client_send_quota_preflight_and_token_scrubbing(monkeypatch) -> None:
+    from app.config.settings import GreenAPISettings, get_whatsapp_provider
+    from app.integrations.whatsapp.green_api import GreenAPIClient
+    from app.services.whatsapp_diagnostics import get_whatsapp_diagnostics
+
+    monkeypatch.setattr("app.config.settings.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.setenv("WHATSAPP_PROVIDER", "green_api")
+    assert get_whatsapp_provider() == "green_api"
+
+    secret_token = "green-secret-token-xyz-999"
+    settings = GreenAPISettings(
+        api_url="https://7107.api.greenapi.com",
+        id_instance="710722822859",
+        api_token_instance=SecretStr(secret_token),
+    )
+    assert secret_token not in repr(settings)
+    assert settings.endpoint("sendMessage").endswith(f"/waInstance710722822859/sendMessage/{secret_token}")
+
+    def quota_and_leak_handler(request: httpx.Request) -> httpx.Response:
+        if "sendMessage" in str(request.url):
+            return httpx.Response(466, json={"invokeStatus": {"status": "QUOTA_EXCEEDED"}})
+        raise httpx.ConnectError(f"Failed connecting to {request.url}")
+
+    err_client = GreenAPIClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(quota_and_leak_handler)),
+    )
+    with pytest.raises(WhatsAppAPIError) as quota_exc:
+        err_client.send_text_message("03705105561", "Hello Hashir")
+    assert quota_exc.value.status_code == 466
+    assert "3 unique recipient chats" in str(quota_exc.value)
+    assert secret_token not in str(quota_exc.value)
+
+    with pytest.raises(WhatsAppAPIError) as net_exc:
+        err_client.fetch_account_diagnostics()
+    assert secret_token not in str(net_exc.value)
+
+    session_factory = _create_in_memory_session_factory()
+    with session_factory() as session:
+        session.add(Customer(customer_id="C1", full_name="Hashir Ahmad", phone="03705105561", email=None))
+        session.add(
+            Payment(
+                payment_id="P1",
+                customer_id="C1",
+                invoice_number="INV-2026-021",
+                amount=18000.0,
+                currency="PKR",
+                due_date=date(2026, 12, 5),
+                status="pending",
+            )
+        )
+        session.add(Reminder(customer_id="C1", payment_id="P1", reminder_type="upcoming", status="approved"))
+        session.commit()
+
+    captured_green_posts: list[dict] = []
+    state_value = {"state": "notAuthorized"}
+
+    def green_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/getStateInstance/" in url:
+            return httpx.Response(200, json={"stateInstance": state_value["state"]})
+        if "/getWaSettings/" in url:
+            return httpx.Response(200, json={"phone": "923294222504"})
+        if "/getSettings/" in url:
+            return httpx.Response(200, json={"wid": "923294222504@c.us", "webhookUrl": "", "outgoingMessageWebhook": "no"})
+        if "/sendMessage/" in url:
+            captured_green_posts.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, json={"idMessage": "BAE5GREEN123"})
+        return httpx.Response(404)
+
+    green_client = GreenAPIClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(green_handler)),
+        check_health_before_send=True,
+    )
+
+    # Blocks cleanly when instance is notAuthorized
+    blocked_res = send_approved_reminders(
+        dry_run=False,
+        reminder_id=1,
+        client=green_client,
+        session_factory=session_factory,
+    )
+    assert blocked_res.sent == 0
+    assert blocked_res.failed == 1
+    assert captured_green_posts == []
+
+    with session_factory() as session:
+        r = session.get(Reminder, 1)
+        assert r is not None
+        assert r.status == "failed"
+        assert r.delivery_status == "blocked"
+        r.status = "approved"
+        r.delivery_status = None
+        r.failure_reason = None
+        session.commit()
+
+    # Succeeds directly with full personalized reminder text when authorized
+    state_value["state"] = "authorized"
+    diag = get_whatsapp_diagnostics(client=green_client, include_live_check=True)
+    assert diag["provider"] == "green_api"
+    assert diag["can_send_message"] == "AVAILABLE"
+    assert diag["ready_for_live_delivery"] is True
+    assert diag["display_phone_number"] == "+923294222504"
+
+    ok_res = send_approved_reminders(
+        dry_run=False,
+        reminder_id=1,
+        client=green_client,
+        session_factory=session_factory,
+    )
+    assert ok_res.sent == 1
+    assert ok_res.results[0]["provider"] == "green_api"
+    assert ok_res.results[0]["message_id"] == "BAE5GREEN123"
+    assert captured_green_posts[0]["chatId"] == "923705105561@c.us"
+    assert "INV-2026-021" in captured_green_posts[0]["message"]

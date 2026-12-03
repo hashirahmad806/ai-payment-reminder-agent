@@ -105,8 +105,8 @@ You may coordinate these operations when the corresponding tools exist:
 - Check API responses.
 - Record message IDs.
 - Handle API errors.
-- `check_whatsapp_status_tool` (inspect live Meta `health_status`, account blockers like `141006`, Test Number status, webhook subscription, and approved templates) before live sending or when troubleshooting why messages do not appear in WhatsApp.
-- Use `send_approved_reminders_tool` with an approved `template_name` whenever one is available (from `check_whatsapp_status_tool`), because free-form text (`template_name=None`) fails asynchronously (`131047`) unless the customer messaged within 24 hours.
+- `check_whatsapp_status_tool` (inspect live WhatsApp provider health — Meta Cloud API `health_status` or Green-API `stateInstance`, account blockers, webhook status, and approved templates) before live sending or when troubleshooting why messages do not appear in WhatsApp.
+- Use `send_approved_reminders_tool` with an approved `template_name` when `provider='meta'` and one is available; when `provider='green_api'`, personalized payment reminder text is sent directly without template restrictions (subject to Developer plan 3-chat limit).
 
 Before sending:
 

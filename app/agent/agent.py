@@ -10,7 +10,7 @@ from app.agent.llm import create_llm
 from app.agent.prompts import build_agent_system_prompt
 from app.agent.tools import build_agent_tools
 from app.database.connection import SessionLocal
-from app.integrations.whatsapp.client import WhatsAppClient
+from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient
 
 
 def build_payment_reminder_agent(
@@ -19,7 +19,7 @@ def build_payment_reminder_agent(
     system_prompt: str | None = None,
     checkpointer: Any = None,
     session_factory: Callable[[], Session] = SessionLocal,
-    whatsapp_client: WhatsAppClient | None = None,
+    whatsapp_client: WhatsAppClient | GreenAPIClient | None = None,
 ):
     """Build the compiled LangChain agent graph for payment reminder operations."""
     resolved_model = model if model is not None else create_llm()

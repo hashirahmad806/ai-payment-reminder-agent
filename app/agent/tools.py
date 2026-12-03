@@ -5,7 +5,7 @@ from langchain_core.tools import BaseTool, tool
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
-from app.integrations.whatsapp.client import WhatsAppClient
+from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient
 from app.services.reminder_service import send_approved_reminders
 from app.services.whatsapp_diagnostics import get_whatsapp_diagnostics
 from app.tools.customer_tools import get_customer_payments, search_customers
@@ -20,7 +20,7 @@ from app.tools.report_tools import generate_reminder_report, get_reminder_histor
 
 def build_agent_tools(
     session_factory: Callable[[], Session] = SessionLocal,
-    whatsapp_client: WhatsAppClient | None = None,
+    whatsapp_client: WhatsAppClient | GreenAPIClient | None = None,
 ) -> list[BaseTool]:
     """Build registered LangChain tools bound to the provided DB session factory."""
 

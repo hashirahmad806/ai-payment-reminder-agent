@@ -88,6 +88,8 @@ def _parse_template_metadata(raw: dict[str, Any]) -> dict[str, Any]:
 class WhatsAppClient:
     """HTTP client for sending and diagnosing WhatsApp messages via Meta Cloud API."""
 
+    provider_name = "meta"
+
     def __init__(
         self,
         settings: WhatsAppSettings | None = None,

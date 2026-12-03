@@ -58,11 +58,14 @@ export function Sidebar({
 
   const pendingCount = summary?.pending_approval_count ?? 0
   const isHealthy = health?.status === 'healthy' && health?.database === 'ok'
+  const isGreenApi =
+    (whatsappStatus?.provider ?? health?.whatsapp_provider) === 'green_api'
   const waBlocked =
     whatsappStatus?.can_send_message === 'BLOCKED' ||
     (whatsappStatus?.blockers.length ?? 0) > 0
   const waNeedsAttention =
     !waBlocked &&
+    !isGreenApi &&
     isHealthy &&
     Boolean(
       (whatsappStatus &&
@@ -85,20 +88,26 @@ export function Sidebar({
       : 'bg-[var(--color-primary)] animate-pulse'
 
   const statusTitle = waBlocked
-    ? 'WhatsApp Blocked (Meta)'
+    ? isGreenApi
+      ? 'Green-API Blocked'
+      : 'WhatsApp Blocked (Meta)'
     : !isHealthy
       ? healthError
         ? 'API Connection Attention'
         : 'Checking Render Health...'
-      : waNeedsAttention
-        ? whatsappStatus?.is_test_number
-          ? 'WhatsApp Sandbox · No Webhook'
-          : 'WhatsApp Needs Webhook'
-        : `${health.llm_provider?.toUpperCase() || 'LLM'} + WhatsApp Ready`
+      : isGreenApi
+        ? `${health.llm_provider?.toUpperCase() || 'LLM'} + Green-API Ready`
+        : waNeedsAttention
+          ? whatsappStatus?.is_test_number
+            ? 'WhatsApp Sandbox · No Webhook'
+            : 'WhatsApp Needs Webhook'
+          : `${health.llm_provider?.toUpperCase() || 'LLM'} + WhatsApp Ready`
 
   const statusSubtitle = waBlocked && whatsappStatus?.blockers[0]?.error_code
-    ? `Meta Error ${whatsappStatus.blockers[0].error_code} · ${health?.llm_model || 'Blocked'}`
-    : health?.llm_model || 'Configure endpoint'
+    ? `Error ${whatsappStatus.blockers[0].error_code} · ${health?.llm_model || 'Blocked'}`
+    : isGreenApi && whatsappStatus?.display_phone_number
+      ? `${whatsappStatus.display_phone_number} · ${health?.llm_model || ''}`
+      : health?.llm_model || 'Configure endpoint'
 
   const railContent = (
     <div className="flex flex-col justify-between h-full py-5 px-3 bg-[var(--color-surface)] border-r border-[var(--color-border)]">
