@@ -11,6 +11,9 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   approved: 'emerald',
   paid: 'emerald',
   sent: 'info',
+  accepted: 'info',
+  delivered: 'emerald',
+  read: 'emerald',
   mock_sent: 'neutral',
   rejected: 'neutral',
 }
@@ -43,6 +46,11 @@ interface StatusBadgeProps {
 export function StatusBadge({ status, label }: StatusBadgeProps) {
   const normalized = status.toLowerCase()
   const tone: BadgeTone = STATUS_TONES[normalized] || 'neutral'
+  const displayLabel =
+    label ??
+    (normalized === 'accepted'
+      ? 'Meta Queued'
+      : formatStatusLabel(normalized))
   return (
     <span
       className={[
@@ -52,7 +60,7 @@ export function StatusBadge({ status, label }: StatusBadgeProps) {
       ].join(' ')}
     >
       <span className={['w-1.5 h-1.5 rounded-full shrink-0', DOT_CLASSES[tone]].join(' ')} />
-      <span>{label ?? formatStatusLabel(normalized)}</span>
+      <span>{displayLabel}</span>
     </span>
   )
 }

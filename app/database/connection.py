@@ -2,7 +2,8 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 # project root directory
@@ -52,4 +53,30 @@ SessionLocal = sessionmaker(
     autocommit=False,
     expire_on_commit=False,
 )
+
+
+def ensure_reminder_delivery_columns(target_engine: Engine = engine) -> None:
+    """Safely add delivery-tracking columns to pre-existing reminders tables."""
+    inspector = inspect(target_engine)
+    if "reminders" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("reminders")}
+    alter_statements: list[str] = []
+    if "whatsapp_message_id" not in existing:
+        alter_statements.append(
+            "ALTER TABLE reminders ADD COLUMN whatsapp_message_id VARCHAR(120)"
+        )
+    if "delivery_status" not in existing:
+        alter_statements.append(
+            "ALTER TABLE reminders ADD COLUMN delivery_status VARCHAR(30)"
+        )
+    if "failure_reason" not in existing:
+        alter_statements.append(
+            "ALTER TABLE reminders ADD COLUMN failure_reason VARCHAR(500)"
+        )
+    if not alter_statements:
+        return
+    with target_engine.begin() as conn:
+        for stmt in alter_statements:
+            conn.execute(text(stmt))
 

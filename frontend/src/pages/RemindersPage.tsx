@@ -152,6 +152,9 @@ export function RemindersPage({
                     </span>
                     <StatusBadge status={item.reminder_type} />
                     <StatusBadge status={item.status} />
+                    {item.delivery_status && item.delivery_status !== item.status && (
+                      <StatusBadge status={item.delivery_status} />
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-ink-muted)]">
@@ -167,7 +170,18 @@ export function RemindersPage({
                         Sent {formatDateTime(item.sent_at)}
                       </span>
                     )}
+                    {item.whatsapp_message_id && (
+                      <span className="font-mono text-[11px] text-[var(--color-info-ink)]">
+                        {item.whatsapp_message_id}
+                      </span>
+                    )}
                   </div>
+
+                  {item.failure_reason && (
+                    <p className="text-xs text-[var(--color-danger-ink)] bg-[var(--color-danger-soft)] border border-[var(--color-danger-border)] rounded-lg px-3 py-2 max-w-3xl">
+                      {item.failure_reason}
+                    </p>
+                  )}
 
                   {item.message && (
                     <p className="text-xs text-[var(--color-ink-secondary)] bg-[var(--color-surface-subtle)]/75 border border-[var(--color-border)]/70 rounded-lg px-3 py-2 max-w-3xl">

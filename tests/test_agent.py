@@ -202,22 +202,21 @@ def test_agent_tools_enforce_approval_and_mocked_send() -> None:
     assert approved["status"] == "approved"
 
     dispatched = tools["send_approved_reminders_tool"].invoke({"dry_run": False})
-    assert dispatched == {
-        "dry_run": False,
-        "total": 1,
-        "sent": 1,
-        "failed": 0,
-        "errors": [],
-        "results": [
-            {
-                "reminder_id": 1,
-                "customer_name": "Ali Khan",
-                "recipient": "923001234567",
-                "status": "sent",
-                "message_id": "wamid.agent123",
-            }
-        ],
-    }
+    assert dispatched["dry_run"] is False
+    assert dispatched["total"] == 1
+    assert dispatched["sent"] == 1
+    assert dispatched["failed"] == 0
+    assert dispatched["errors"] == []
+    assert len(dispatched["results"]) == 1
+    first_result = dispatched["results"][0]
+    assert first_result["reminder_id"] == 1
+    assert first_result["customer_name"] == "Ali Khan"
+    assert first_result["recipient"] == "923001234567"
+    assert first_result["status"] == "sent"
+    assert first_result["delivery_status"] == "accepted"
+    assert first_result["dispatch_mode"] == "text"
+    assert first_result["message_id"] == "wamid.agent123"
+    assert "24h customer reply window" in first_result["delivery_note"]
 
     history = tools["get_reminder_history_tool"].invoke({"status": "sent"})
     assert history["count"] == 1

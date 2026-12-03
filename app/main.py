@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Security, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -27,11 +27,19 @@ from app.agent.executor import (
 from app.config.settings import get_llm_settings, get_whatsapp_settings
 from app.data.excel_reader import DEFAULT_WORKBOOK_PATH
 from app.data.importer import import_excel_data
-from app.database.connection import SessionLocal, engine
+from app.database.connection import (
+    SessionLocal,
+    engine,
+    ensure_reminder_delivery_columns,
+)
 from app.database.models import Base, Customer
 from app.integrations.whatsapp.client import WhatsAppClient
 from app.schemas.reminder import ReminderDispatchSummary
 from app.services.reminder_service import send_approved_reminders
+from app.services.webhook_service import (
+    process_whatsapp_webhook_payload,
+    verify_webhook_signature,
+)
 from app.tools.customer_tools import (
     get_customer_by_id,
     get_customer_payments,
@@ -87,6 +95,7 @@ def ensure_database_ready(
 ) -> None:
     """Create schema tables if missing and seed from Excel when customers is empty."""
     Base.metadata.create_all(bind=target_engine)
+    ensure_reminder_delivery_columns(target_engine)
     if not seed_from_excel:
         return
 
@@ -508,6 +517,61 @@ def create_app(
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @fastapi_app.get(
+        "/webhooks/whatsapp",
+        tags=["Webhooks"],
+    )
+    def verify_whatsapp_webhook(
+        hub_mode: str = Query(default="", alias="hub.mode"),
+        hub_verify_token: str = Query(default="", alias="hub.verify_token"),
+        hub_challenge: str = Query(default="", alias="hub.challenge"),
+    ) -> PlainTextResponse:
+        """Respond to Meta WhatsApp Cloud API webhook verification challenge."""
+        expected_token = get_whatsapp_settings(
+            require_configured=False
+        ).webhook_verify_token.strip()
+        if (
+            not expected_token
+            or hub_mode != "subscribe"
+            or not hmac.compare_digest(hub_verify_token.strip(), expected_token)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid WhatsApp webhook verification token.",
+            )
+        return PlainTextResponse(content=hub_challenge, status_code=status.HTTP_200_OK)
+
+    @fastapi_app.post(
+        "/webhooks/whatsapp",
+        tags=["Webhooks"],
+    )
+    async def receive_whatsapp_webhook(request: Request) -> dict[str, Any]:
+        """Ingest async Meta WhatsApp delivery status updates (sent, delivered, read, failed)."""
+        raw_body = await request.body()
+        app_secret = get_whatsapp_settings(
+            require_configured=False
+        ).app_secret.get_secret_value()
+        signature = request.headers.get("X-Hub-Signature-256")
+        if not verify_webhook_signature(raw_body, signature, app_secret):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid X-Hub-Signature-256 signature.",
+            )
+
+        try:
+            payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid JSON webhook payload.",
+            ) from exc
+
+        result = process_whatsapp_webhook_payload(
+            payload,
+            session_factory=session_factory,
+        )
+        return {"status": "ok", **result}
 
     return fastapi_app
 

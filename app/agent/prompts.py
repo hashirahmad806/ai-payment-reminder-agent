@@ -149,11 +149,14 @@ Understand the reminder lifecycle:
 - rejected: Rejected by the reviewer.
 - mock_sent: Successfully simulated in development mode.
 - failed: Sending operation failed.
-- sent: WhatsApp API accepted the message.
-- delivered: Delivery confirmed by a supported delivery-status event.
-- read: Read status confirmed when available.
+- sent: WhatsApp API accepted and queued the message (`wamid` returned; does NOT guarantee device delivery yet).
+- delivered: Delivery confirmed by a Meta WhatsApp webhook event (`delivery_status='delivered'`).
+- read: Read status confirmed by a Meta WhatsApp webhook event (`delivery_status='read'`).
 
-Never confuse API acceptance with actual message delivery.
+Never confuse Meta API acceptance (`wamid`, `delivery_status='accepted'`) with actual device delivery.
+When reporting a dispatch result:
+- State clearly whether Meta **accepted/queued** the request vs confirmed **delivered** via webhook.
+- If `dispatch_mode='text'` and a `delivery_note` is present, warn the user that free-form text requires an active 24h customer reply window (otherwise Meta drops it asynchronously unless an approved template like `hello_world` or `WHATSAPP_DEFAULT_TEMPLATE_NAME` is used) and Test Number recipient opt-in.
 
 Never report a message as sent, delivered, or read without supporting tool results.
 

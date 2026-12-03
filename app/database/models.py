@@ -134,6 +134,18 @@ class Reminder(Base):
         String(20), nullable=False, default="pending"
     )
 
+    whatsapp_message_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, index=True
+    )
+
+    delivery_status: Mapped[str | None] = mapped_column(
+        String(30), nullable=True
+    )
+
+    failure_reason: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )
+
     customer: Mapped["Customer"] = relationship(
         back_populates="reminders"
     )

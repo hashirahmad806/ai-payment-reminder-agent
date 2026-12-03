@@ -25,6 +25,10 @@ class WhatsAppSettings(BaseModel):
     access_token: SecretStr = Field(default=SecretStr(""))
     phone_number_id: str = ""
     api_version: str = "v22.0"
+    webhook_verify_token: str = ""
+    app_secret: SecretStr = Field(default=SecretStr(""))
+    default_template_name: str = ""
+    default_template_language: str = "en_US"
 
     @property
     def is_configured(self) -> bool:
@@ -66,11 +70,21 @@ def get_whatsapp_settings(require_configured: bool = True) -> WhatsAppSettings:
     access_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
     phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
     api_version = normalize_api_version(os.getenv("WHATSAPP_API_VERSION", "v22.0"))
+    webhook_verify_token = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "").strip()
+    app_secret = os.getenv("WHATSAPP_APP_SECRET", "").strip()
+    default_template_name = os.getenv("WHATSAPP_DEFAULT_TEMPLATE_NAME", "").strip()
+    default_template_language = (
+        os.getenv("WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE", "en_US").strip() or "en_US"
+    )
 
     settings = WhatsAppSettings(
         access_token=SecretStr(access_token),
         phone_number_id=phone_number_id,
         api_version=api_version,
+        webhook_verify_token=webhook_verify_token,
+        app_secret=SecretStr(app_secret),
+        default_template_name=default_template_name,
+        default_template_language=default_template_language,
     )
 
     if require_configured and not settings.is_configured:

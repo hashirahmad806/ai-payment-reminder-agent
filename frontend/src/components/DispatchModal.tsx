@@ -264,12 +264,17 @@ function DispatchForm({
                       #{item.reminder_id} · {item.customer_name}
                     </span>
                     <span className="font-mono uppercase text-[11px] font-semibold">
-                      {item.status}
+                      {item.delivery_status ? `${item.status} (${item.delivery_status})` : item.status}
                     </span>
                   </div>
                   {item.message_id && (
                     <span className="font-mono text-[11px] text-[var(--color-primary-ink)] break-all">
                       Message ID: {item.message_id}
+                    </span>
+                  )}
+                  {item.delivery_note && (
+                    <span className="text-[11px] text-[var(--color-warning-ink)] break-words">
+                      {item.delivery_note}
                     </span>
                   )}
                   {item.error && (

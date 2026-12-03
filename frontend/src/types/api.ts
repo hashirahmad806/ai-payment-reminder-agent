@@ -81,6 +81,9 @@ export interface ReminderHistoryItem {
   reminder_type: ReminderType
   status: ReminderStatus
   sent_at: string | null
+  whatsapp_message_id?: string | null
+  delivery_status?: string | null
+  failure_reason?: string | null
   message?: string
 }
 
@@ -112,6 +115,9 @@ export interface DispatchResultItem {
   customer_name: string
   recipient?: string
   status: 'dry_run' | 'sent' | 'failed'
+  delivery_status?: string
+  dispatch_mode?: 'text' | 'template'
+  delivery_note?: string
   message_id?: string
   error?: string
 }

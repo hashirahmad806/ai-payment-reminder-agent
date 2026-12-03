@@ -1,18 +1,20 @@
 from datetime import date, timedelta
+import hashlib
+import hmac
 import json
 
 from fastapi.testclient import TestClient
 import httpx
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from pydantic import SecretStr
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config.settings import WhatsAppSettings
-from app.database.models import Base, Customer, Payment
+from app.database.models import Base, Customer, Payment, Reminder
 from app.integrations.whatsapp.client import WhatsAppClient
-from app.main import create_app
+from app.main import create_app, ensure_database_ready
 
 
 def _make_memory_db():
@@ -287,3 +289,174 @@ def test_agent_chat_stream_emits_sse_lifecycle_events() -> None:
     done_event = events[-1]
     assert done_event["tool_count"] == 1
     assert "| Item | Count |" in done_event["reply"]
+
+
+def test_whatsapp_webhook_verification_and_async_delivery_status_updates(monkeypatch) -> None:
+    test_engine, session_factory = _make_memory_db()
+    monkeypatch.setenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "verify-secret-123")
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "app-secret-xyz")
+
+    with session_factory() as session:
+        session.add(Customer(customer_id="C022", full_name="Awais Ahmad", phone="+923294222504", email=None))
+        session.add(
+            Payment(
+                payment_id="P022",
+                customer_id="C022",
+                invoice_number="INV-2026-022",
+                amount=20000.0,
+                currency="PKR",
+                due_date=date.today() + timedelta(days=1),
+                status="pending",
+            )
+        )
+        session.add(
+            Reminder(
+                customer_id="C022",
+                payment_id="P022",
+                reminder_type="upcoming",
+                status="sent",
+                whatsapp_message_id="wamid.async123",
+                delivery_status="accepted",
+            )
+        )
+        session.commit()
+
+    webhook_app = create_app(
+        session_factory=session_factory,
+        target_engine=test_engine,
+        seed_from_excel=False,
+        api_key="",
+    )
+
+    with TestClient(webhook_app) as client:
+        # Verification fails on wrong token, succeeds on match
+        bad_verify = client.get(
+            "/webhooks/whatsapp",
+            params={"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "999"},
+        )
+        assert bad_verify.status_code == 403
+
+        ok_verify = client.get(
+            "/webhooks/whatsapp",
+            params={"hub.mode": "subscribe", "hub.verify_token": "verify-secret-123", "hub.challenge": "999"},
+        )
+        assert ok_verify.status_code == 200
+        assert ok_verify.text == "999"
+
+        # Invalid HMAC signature rejected
+        delivered_payload = json.dumps(
+            {
+                "object": "whatsapp_business_account",
+                "entry": [
+                    {
+                        "changes": [
+                            {
+                                "value": {
+                                    "statuses": [
+                                        {
+                                            "id": "wamid.async123",
+                                            "status": "delivered",
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                ],
+            }
+        ).encode("utf-8")
+
+        bad_sig = client.post(
+            "/webhooks/whatsapp",
+            content=delivered_payload,
+            headers={"X-Hub-Signature-256": "sha256=deadbeef"},
+        )
+        assert bad_sig.status_code == 403
+
+        def sign(raw: bytes) -> str:
+            return "sha256=" + hmac.new(b"app-secret-xyz", raw, hashlib.sha256).hexdigest()
+
+        # Valid 'delivered' callback marks delivery_status='delivered'
+        ok_deliv = client.post(
+            "/webhooks/whatsapp",
+            content=delivered_payload,
+            headers={"X-Hub-Signature-256": sign(delivered_payload)},
+        )
+        assert ok_deliv.status_code == 200
+        assert ok_deliv.json()["updated"] == 1
+
+        # Async Meta 'failed' callback (131047 outside 24h window) flips reminder to failed with reason
+        failed_payload = json.dumps(
+            {
+                "object": "whatsapp_business_account",
+                "entry": [
+                    {
+                        "changes": [
+                            {
+                                "value": {
+                                    "statuses": [
+                                        {
+                                            "id": "wamid.async123",
+                                            "status": "failed",
+                                            "errors": [
+                                                {
+                                                    "code": 131047,
+                                                    "title": "Re-engagement message",
+                                                    "error_data": {
+                                                        "details": "More than 24 hours have passed since customer replied."
+                                                    },
+                                                }
+                                            ],
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                ],
+            }
+        ).encode("utf-8")
+
+        ok_fail = client.post(
+            "/webhooks/whatsapp",
+            content=failed_payload,
+            headers={"X-Hub-Signature-256": sign(failed_payload)},
+        )
+        assert ok_fail.status_code == 200
+        assert ok_fail.json()["failed_updates"] == 1
+
+        history_res = client.get("/reminders", params={"status": "failed"})
+        assert history_res.status_code == 200
+        reminders = history_res.json()["reminders"]
+        assert len(reminders) == 1
+        assert reminders[0]["whatsapp_message_id"] == "wamid.async123"
+        assert reminders[0]["delivery_status"] == "failed"
+        assert "131047" in reminders[0]["failure_reason"]
+
+
+def test_ensure_database_ready_migrates_legacy_reminders_table() -> None:
+    legacy_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with legacy_engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE customers (customer_id VARCHAR(20) PRIMARY KEY, full_name VARCHAR(100), phone VARCHAR(20), email VARCHAR(120))"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE payments (payment_id VARCHAR(20) PRIMARY KEY, customer_id VARCHAR(20), invoice_number VARCHAR(50), amount FLOAT, currency VARCHAR(10), due_date DATE, status VARCHAR(20), paid_date DATE)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE reminders (reminder_id INTEGER PRIMARY KEY, customer_id VARCHAR(20), payment_id VARCHAR(20), reminder_type VARCHAR(30), sent_at DATETIME, status VARCHAR(20))"
+            )
+        )
+
+    ensure_database_ready(target_engine=legacy_engine, seed_from_excel=False)
+    col_names = {col["name"] for col in inspect(legacy_engine).get_columns("reminders")}
+    assert {"whatsapp_message_id", "delivery_status", "failure_reason"}.issubset(col_names)

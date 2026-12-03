@@ -66,6 +66,9 @@ def get_reminder_history(
                 "reminder_type": reminder.reminder_type,
                 "status": reminder.status,
                 "sent_at": reminder.sent_at.isoformat() if reminder.sent_at else None,
+                "whatsapp_message_id": reminder.whatsapp_message_id,
+                "delivery_status": reminder.delivery_status,
+                "failure_reason": reminder.failure_reason,
             }
             if include_message:
                 item["message"] = generate_reminder_message(
@@ -97,9 +100,18 @@ def generate_reminder_report(
             .filter(Payment.status.in_(["pending", "overdue"]))
             .scalar()
         )
+        delivery_rows = (
+            session.query(
+                Reminder.delivery_status, func.count(Reminder.reminder_id)
+            )
+            .filter(Reminder.delivery_status.is_not(None))
+            .group_by(Reminder.delivery_status)
+            .all()
+        )
 
     reminder_counts = get_reminder_status_summary(session_factory=session_factory)
     payment_counts = {str(status): int(count) for status, count in payment_rows}
+    delivery_counts = {str(status): int(count) for status, count in delivery_rows}
 
     return {
         "total_payments": sum(payment_counts.values()),
@@ -107,6 +119,7 @@ def generate_reminder_report(
         "total_outstanding_amount": float(outstanding or 0.0),
         "total_reminders": sum(reminder_counts.values()),
         "reminders_by_status": reminder_counts,
+        "reminders_by_delivery_status": delivery_counts,
         "pending_approval_count": reminder_counts.get("pending", 0),
         "approved_ready_to_send_count": reminder_counts.get("approved", 0),
     }

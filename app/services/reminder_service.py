@@ -91,42 +91,74 @@ def send_approved_reminders(
                     continue
 
                 assert whatsapp_client is not None
-                if template_name:
-                    result = whatsapp_client.send_template_message(
-                        recipient_phone=normalized_phone,
-                        template_name=template_name,
-                        language_code=language_code,
-                        body_parameters=[
+                effective_template = (
+                    (template_name or "").strip()
+                    or whatsapp_client.settings.default_template_name.strip()
+                )
+                effective_language = (
+                    (language_code or "").strip()
+                    if (template_name or "").strip()
+                    else (
+                        whatsapp_client.settings.default_template_language
+                        or language_code
+                        or "en_US"
+                    ).strip()
+                ) or "en_US"
+
+                if effective_template:
+                    body_params = (
+                        None
+                        if effective_template.lower() == "hello_world"
+                        else [
                             customer.full_name,
                             f"PKR {payment.amount:,.2f}",
                             payment.invoice_number,
                             str(payment.due_date),
-                        ],
+                        ]
                     )
+                    result = whatsapp_client.send_template_message(
+                        recipient_phone=normalized_phone,
+                        template_name=effective_template,
+                        language_code=effective_language,
+                        body_parameters=body_params,
+                    )
+                    dispatch_mode = "template"
                 else:
                     result = whatsapp_client.send_text_message(
                         recipient_phone=normalized_phone,
                         body=message,
                     )
+                    dispatch_mode = "text"
 
                 reminder.status = "sent"
                 reminder.sent_at = datetime.now()
+                reminder.whatsapp_message_id = result.message_id
+                reminder.delivery_status = "accepted"
+                reminder.failure_reason = None
                 session.commit()
                 sent_count += 1
-                results.append(
-                    {
-                        "reminder_id": current_reminder_id,
-                        "customer_name": customer.full_name,
-                        "recipient": result.recipient,
-                        "status": "sent",
-                        "message_id": result.message_id,
-                    }
-                )
+                result_item: dict[str, object] = {
+                    "reminder_id": current_reminder_id,
+                    "customer_name": customer.full_name,
+                    "recipient": result.recipient,
+                    "status": "sent",
+                    "delivery_status": "accepted",
+                    "dispatch_mode": dispatch_mode,
+                    "message_id": result.message_id,
+                }
+                if dispatch_mode == "text":
+                    result_item["delivery_note"] = (
+                        "Accepted by Meta Cloud API (not yet confirmed delivered). "
+                        "Free-form text messages require an active 24h customer reply window "
+                        "(otherwise Meta drops delivery async with error 131047; use an approved Meta template instead) "
+                        "and allowed Test Number recipient setup."
+                    )
+                results.append(result_item)
 
                 if verbose:
                     print(
-                        f"Sent reminder #{current_reminder_id} to {customer.full_name} "
-                        f"({result.recipient}) | Message ID: {result.message_id}"
+                        f"Accepted reminder #{current_reminder_id} to {customer.full_name} "
+                        f"({result.recipient}, mode={dispatch_mode}) | Message ID: {result.message_id}"
                     )
 
             except Exception as error:
@@ -134,6 +166,8 @@ def send_approved_reminders(
                 failed_reminder = session.get(Reminder, current_reminder_id)
                 if failed_reminder is not None and not dry_run:
                     failed_reminder.status = "failed"
+                    failed_reminder.delivery_status = "failed"
+                    failed_reminder.failure_reason = str(error)[:500]
                     session.commit()
                 failed_count += 1
                 error_msg = f"Reminder #{current_reminder_id}: {error}"

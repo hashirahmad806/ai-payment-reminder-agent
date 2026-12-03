@@ -248,6 +248,77 @@ def test_send_approved_reminders_dry_run_and_live_mocked() -> None:
 
         assert r1.status == "sent"
         assert r1.sent_at is not None
+        assert r1.whatsapp_message_id == "wamid.ok1"
+        assert r1.delivery_status == "accepted"
+        assert r1.failure_reason is None
         assert r2.status == "failed"
         assert r2.sent_at is None
+        assert r2.delivery_status == "failed"
+        assert r2.failure_reason and "Recipient not registered" in r2.failure_reason
         assert r3.status == "pending"
+
+
+def test_hello_world_template_omits_body_params_and_default_template_setting() -> None:
+    session_factory = _create_in_memory_session_factory()
+    with session_factory() as session:
+        session.add(Customer(customer_id="C1", full_name="Awais Ahmad", phone="03294222504", email=None))
+        session.add(
+            Payment(
+                payment_id="P1",
+                customer_id="C1",
+                invoice_number="INV-2026-022",
+                amount=20000.0,
+                currency="PKR",
+                due_date=date(2026, 12, 4),
+                status="pending",
+            )
+        )
+        session.add_all(
+            [
+                Reminder(customer_id="C1", payment_id="P1", reminder_type="upcoming", status="approved"),
+                Reminder(customer_id="C1", payment_id="P1", reminder_type="due_today", status="approved"),
+            ]
+        )
+        session.commit()
+
+    captured_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(httpx.Response(200, content=request.content).json())
+        return httpx.Response(200, json={"messages": [{"id": f"wamid.tpl{len(captured_payloads)}"}]})
+
+    settings = WhatsAppSettings(
+        access_token=SecretStr("mock-token"),
+        phone_number_id="1453181304549741",
+        api_version="v27.0",
+        default_template_name="hello_world",
+        default_template_language="en_US",
+    )
+    client = WhatsAppClient(
+        settings=settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    # First reminder uses env default_template_name='hello_world' -> no body components!
+    summary1 = send_approved_reminders(
+        dry_run=False,
+        reminder_id=1,
+        client=client,
+        session_factory=session_factory,
+    )
+    assert summary1.results[0]["dispatch_mode"] == "template"
+    assert captured_payloads[0]["type"] == "template"
+    assert captured_payloads[0]["template"]["name"] == "hello_world"
+    assert "components" not in captured_payloads[0]["template"]
+
+    # Custom template receives the 4 dynamic reminder parameters
+    summary2 = send_approved_reminders(
+        dry_run=False,
+        reminder_id=2,
+        template_name="payment_due_v1",
+        client=client,
+        session_factory=session_factory,
+    )
+    assert summary2.results[0]["dispatch_mode"] == "template"
+    assert captured_payloads[1]["template"]["name"] == "payment_due_v1"
+    assert len(captured_payloads[1]["template"]["components"][0]["parameters"]) == 4

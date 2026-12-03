@@ -137,6 +137,9 @@ def set_reminder_approval_status(
             )
 
         reminder.status = normalized
+        if normalized == "approved":
+            reminder.delivery_status = None
+            reminder.failure_reason = None
         session.commit()
         return {
             "reminder_id": reminder.reminder_id,
@@ -144,6 +147,8 @@ def set_reminder_approval_status(
             "customer_id": reminder.customer_id,
             "reminder_type": reminder.reminder_type,
             "status": reminder.status,
+            "delivery_status": reminder.delivery_status,
+            "failure_reason": reminder.failure_reason,
         }
 
 
