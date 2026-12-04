@@ -15,6 +15,7 @@ import {
 import { AgentChatPage } from './pages/AgentChatPage'
 import { CustomersPage } from './pages/CustomersPage'
 import { DueQueuePage } from './pages/DueQueuePage'
+import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { RemindersPage } from './pages/RemindersPage'
 import type {
@@ -44,6 +45,7 @@ function getInitialRoute(): NavRoute {
 
 export default function App() {
   const [settings, setSettings] = useState<ConnectionSettings>(() => loadConnectionSettings())
+  const [signedOut, setSignedOut] = useState(false)
   const [route, setRoute] = useState<NavRoute>(() => getInitialRoute())
   const [reminderStatusFilter, setReminderStatusFilter] = useState<string>('all')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -91,8 +93,9 @@ export default function App() {
     (err: unknown) => {
       if (err instanceof ApiError) {
         if (err.status === 401) {
+          setSignedOut(true)
           setAuthRequiredError(
-            'Backend requires X-API-Key authentication. Click Set X-API-Key to enter APP_API_KEY.',
+            'Backend requires X-API-Key authentication. Enter your APP_API_KEY to continue.',
           )
           return
         }
@@ -161,6 +164,10 @@ export default function App() {
         setRootInfo(rootRes)
         setHealth(healthRes)
         setHealthError(null)
+        if (rootRes.api_key_protected && !settings.apiKey) {
+          setLoadingWorkspace(false)
+          return null
+        }
         return Promise.all([
           apiClient.getSummaryReport(settings),
           apiClient.getDuePayments(settings, 'all', 3),
@@ -180,8 +187,9 @@ export default function App() {
       .catch((err) => {
         if (!active) return
         if (err instanceof ApiError && err.status === 401) {
+          setSignedOut(true)
           setAuthRequiredError(
-            'Backend requires X-API-Key authentication. Click Set X-API-Key to enter APP_API_KEY.',
+            'Backend requires X-API-Key authentication. Enter your APP_API_KEY to continue.',
           )
         } else {
           setHealthError(
@@ -205,6 +213,43 @@ export default function App() {
     if (nextReminderStatus) {
       setReminderStatusFilter(nextReminderStatus)
     }
+  }
+
+  function handleAuthenticated(next: ConnectionSettings) {
+    const saved = saveConnectionSettings(next)
+    setSettings(saved)
+    setSignedOut(false)
+    setAuthRequiredError(null)
+    setHealthError(null)
+    setLoadingWorkspace(true)
+  }
+
+  function handleContinueWithoutKey() {
+    setSignedOut(false)
+    setAuthRequiredError(null)
+    setHealthError(null)
+    setLoadingWorkspace(true)
+    setSettings(
+      saveConnectionSettings({
+        baseUrl: settings.baseUrl,
+        apiKey: '',
+      }),
+    )
+  }
+
+  function handleSignOut() {
+    setSignedOut(true)
+    setAuthRequiredError(null)
+    setSummary(null)
+    setDuePayments([])
+    setReminders([])
+    setWhatsappStatus(null)
+    setSettings(
+      saveConnectionSettings({
+        baseUrl: settings.baseUrl,
+        apiKey: '',
+      }),
+    )
   }
 
   async function handleCreateDrafts(upcomingDays = 3) {
@@ -296,6 +341,25 @@ export default function App() {
       dispatchTarget)
     : null
 
+  const bootstrapping = rootInfo === null && !healthError
+  const showLogin =
+    signedOut || (!settings.apiKey && rootInfo?.api_key_protected !== false)
+
+  if (showLogin) {
+    return (
+      <LoginPage
+        settings={settings}
+        rootInfo={rootInfo}
+        health={health}
+        bootstrapping={bootstrapping}
+        error={authRequiredError ?? healthError}
+        allowKeylessAccess={rootInfo?.api_key_protected === false}
+        onAuthenticated={handleAuthenticated}
+        onContinueWithoutKey={handleContinueWithoutKey}
+      />
+    )
+  }
+
   return (
     <div className="min-h-[100dvh] bg-[var(--color-canvas)] text-[var(--color-ink)]">
       <Sidebar
@@ -319,6 +383,7 @@ export default function App() {
           refreshing={refreshing}
           onOpenMobileNav={() => setMobileNavOpen(true)}
           onOpenConnection={() => setConnectionOpen(true)}
+          onSignOut={handleSignOut}
           onRefresh={() => {
             void loadWorkspace(true)
             setRefreshNonce((n) => n + 1)

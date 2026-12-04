@@ -24,7 +24,9 @@
     modalType: null, // 'dispatch' | 'new_loan' | null
     modalReminderId: null,
     dispatchedIds: {},
-    syncToast: ""
+    syncToast: "",
+    faqOpen: 0,
+    pendingScrollTarget: ""
   };
 
   /* -------------------- Utilities -------------------- */
@@ -43,6 +45,16 @@
       return "$" + num.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
     }
     return currency + " " + num.toLocaleString("en-US");
+  }
+
+  function closeDashDrawer() {
+    state.dashSidebarOpen = false;
+    const sidebar = document.getElementById("dashSidebar");
+    const backdrop = document.getElementById("mobileDashBackdrop");
+    const trigger = document.getElementById("openDashDrawer");
+    if (sidebar) sidebar.classList.remove("open");
+    if (backdrop) backdrop.classList.remove("open");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
   }
 
   function iconSvg(name, size = 18) {
@@ -71,6 +83,36 @@
     return `<svg ${props}>${paths[name] || paths.sparkles}</svg>`;
   }
 
+  let brandMarkSeq = 0;
+  function brandMarkSvg(size = 34) {
+    const uid = `ppMark${++brandMarkSeq}`;
+    return `<svg class="brand-mark-svg" width="${size}" height="${size}" viewBox="0 0 128 128" role="img" aria-label="PayPulse">
+      <defs>
+        <linearGradient id="${uid}-tile" x1="12" y1="8" x2="116" y2="122" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#24201D"/><stop offset="0.5" stop-color="#171412"/><stop offset="1" stop-color="#0B0908"/>
+        </linearGradient>
+        <radialGradient id="${uid}-glow" cx="104" cy="106" r="68" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#10B981" stop-opacity="0.24"/><stop offset="0.55" stop-color="#10B981" stop-opacity="0.07"/><stop offset="1" stop-color="#10B981" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="${uid}-ink" x1="34" y1="24" x2="92" y2="104" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#6EE7B7"/><stop offset="0.5" stop-color="#10B981"/><stop offset="1" stop-color="#047857"/>
+        </linearGradient>
+        <linearGradient id="${uid}-edge" x1="10" y1="10" x2="104" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#34D399" stop-opacity="0.6"/><stop offset="0.45" stop-color="#34D399" stop-opacity="0.12"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/>
+        </linearGradient>
+        <clipPath id="${uid}-clip"><path d="M34 6H96L122 32V96A26 26 0 0 1 96 122H32A26 26 0 0 1 6 96V32A26 26 0 0 1 32 6Z"/></clipPath>
+      </defs>
+      <g clip-path="url(#${uid}-clip)">
+        <path d="M34 6H96L122 32V96A26 26 0 0 1 96 122H32A26 26 0 0 1 6 96V32A26 26 0 0 1 32 6Z" fill="url(#${uid}-tile)"/>
+        <rect width="128" height="128" fill="url(#${uid}-glow)"/>
+        <circle cx="64" cy="64" r="48" fill="none" stroke="#10B981" stroke-opacity="0.09" stroke-width="2"/>
+      </g>
+      <path d="M34 6H96L122 32V96A26 26 0 0 1 96 122H32A26 26 0 0 1 6 96V32A26 26 0 0 1 32 6Z" fill="none" stroke="url(#${uid}-edge)" stroke-width="1.5"/>
+      <path d="M36 98V30H62C80 30 92 39 92 51C92 63 80 72 62 72H36" fill="none" stroke="url(#${uid}-ink)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M50 51H58L62 43L68 59L72 49H80" fill="none" stroke="#ECFDF5" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
   function statusBadgeForBucket(bucket, daysDelta) {
     if (bucket === "overdue") {
       return `<span class="status-pill status-danger">Overdue ${Math.abs(daysDelta)}d</span>`;
@@ -91,13 +133,21 @@
   /* -------------------- Shared Public Chrome -------------------- */
   function renderPublicNav(currentRoute) {
     const links = [
-      { hash: "#/", label: "Overview" },
-      { hash: "#/platform", label: "Capabilities" },
-      { hash: "#/integrations", label: "Google & Channels" },
-      { hash: "#/solutions", label: "Lending Teams" }
+      { hash: "#/platform", label: "Product" },
+      { hash: "#/integrations", label: "Integrations" },
+      { hash: "#/solutions", label: "Customers" },
+      { hash: "#/", label: "Pricing", scrollTarget: "plans" }
     ];
 
     return `
+      <div class="announcement-ribbon">
+        <div class="announcement-inner">
+          <span class="announcement-badge">NEW</span>
+          <span>PayPulse now ships with a full Google Stack and human-gated WhatsApp dispatch.</span>
+          <a href="#/integrations">See the integration layer ${iconSvg("arrowRight", 13)}</a>
+        </div>
+      </div>
+
       <header class="public-nav-wrapper">
         <nav class="public-nav-pill" aria-label="Primary navigation">
           <a href="#/" class="brand-lockup">
@@ -110,15 +160,15 @@
             ${links
               .map(
                 (l) =>
-                  `<a href="${l.hash}" class="nav-link-pill ${currentRoute === l.hash ? "active" : ""}">${l.label}</a>`
+                  `<a href="${l.hash}" ${l.scrollTarget ? `data-scroll-target="${l.scrollTarget}"` : ""} class="nav-link-pill ${currentRoute === l.hash && !l.scrollTarget ? "active" : ""}">${l.label}</a>`
               )
               .join("")}
           </div>
 
           <div class="nav-actions-row">
             <a href="#/login" class="nav-signin-btn">Company Sign In</a>
-            <a href="#/app/overview" class="btn-pill btn-pill-primary" style="min-height:40px;padding:4px 6px 4px 16px;font-size:13px;">
-              <span>Open Dashboard</span>
+            <a href="#/onboarding" class="btn-pill btn-pill-primary" style="min-height:40px;padding:4px 6px 4px 16px;font-size:13px;">
+              <span>Get Started</span>
               <span class="btn-icon-nest" style="width:30px;height:30px;">${iconSvg("arrowUpRight", 15)}</span>
             </a>
           </div>
@@ -132,11 +182,11 @@
 
       <div id="mobileOverlayMenu" class="mobile-menu-overlay ${state.mobileMenuOpen ? "open" : ""}" aria-hidden="${!state.mobileMenuOpen}">
         <div>
-          <div style="font-size:11px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.14em;color:#94a3b8;margin-bottom:14px;">Navigation</div>
+          <div style="font-size:11px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.14em;color:var(--color-on-dark-subtle);margin-bottom:14px;">Navigation</div>
           ${links
             .map(
               (l) => `
-              <a href="${l.hash}" class="mobile-nav-item" data-close-mobile>
+              <a href="${l.hash}" ${l.scrollTarget ? `data-scroll-target="${l.scrollTarget}"` : ""} class="mobile-nav-item" data-close-mobile>
                 <span>${l.label}</span>
                 <span>${iconSvg("arrowRight", 20)}</span>
               </a>`
@@ -148,8 +198,12 @@
           </a>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;">
-          <a href="#/app/overview" class="btn-pill btn-pill-primary" style="justify-content:space-between;" data-close-mobile>
-            <span>Enter Multi-Company Dashboard</span>
+          <a href="#/onboarding" class="btn-pill btn-pill-primary" style="justify-content:space-between;" data-close-mobile>
+            <span>Create Your Company Workspace</span>
+            <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
+          </a>
+          <a href="#/app/overview" class="btn-pill btn-pill-ghost" style="justify-content:space-between;" data-close-mobile>
+            <span>Explore Live Dashboard</span>
             <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
           </a>
         </div>
@@ -158,65 +212,87 @@
   }
 
   function renderPublicFooter() {
+    const footerLinks = [
+      {
+        title: "Product",
+        links: [
+          { label: "Agent Overview", hash: "#/" },
+          { label: "Capabilities", hash: "#/platform" },
+          { label: "Live Dashboard", hash: "#/app/overview" },
+          { label: "Google & Channels", hash: "#/integrations" }
+        ]
+      },
+      {
+        title: "Solutions",
+        links: [
+          { label: "Microfinance", hash: "#/solutions" },
+          { label: "SME Credit", hash: "#/solutions" },
+          { label: "BNPL & Solar", hash: "#/solutions" },
+          { label: "Role Workflows", hash: "#/" }
+        ]
+      },
+      {
+        title: "Company",
+        links: [
+          { label: "Sign In", hash: "#/login" },
+          { label: "Create Workspace", hash: "#/onboarding" },
+          { label: "Borrowers & Loans", hash: "#/app/borrowers" },
+          { label: "Reminder Delivery", hash: "#/app/reminders" }
+        ]
+      }
+    ];
+
     return `
-      <footer class="site-footer">
+      <footer class="site-footer flint-footer">
         <div class="container-editorial">
           <div class="footer-grid">
-            <div>
-              <div class="brand-lockup" style="color:#ffffff;margin-bottom:12px;">
+            <div class="footer-brand-block">
+              <div class="brand-lockup" style="color:var(--color-on-dark);margin-bottom:12px;">
                 <span class="brand-mark">${iconSvg("sparkles", 18)}</span>
                 <span>PayPulse</span>
               </div>
-              <p style="font-size:14px;line-height:1.65;color:#94a3b8;max-width:38ch;margin:0 0 18px;">
-                Autonomous AI payment recovery and loan return operations for lending organizations. Multi-tenant company isolation, Google ecosystem sync, and human-approved WhatsApp delivery.
+              <p style="font-size:14px;line-height:1.65;color:var(--color-on-dark-subtle);max-width:38ch;margin:0 0 18px;">
+                Agentic loan-return operations for lending organizations. Google-aware, WhatsApp-native, and always gated by a human approval step.
               </p>
-              <div class="status-pill status-emerald" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.3);">
+              <div class="status-pill status-emerald" style="background:rgba(16,185,129,0.12);color:var(--color-primary-glow);border-color:rgba(16,185,129,0.3);">
                 <span class="pulse-dot pulse-dot-bright"></span>
                 <span>Stage 2 Interactive Visual Prototype</span>
               </div>
             </div>
 
-            <div>
-              <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:#ffffff;margin-bottom:14px;">Website</div>
-              <div style="display:flex;flex-direction:column;gap:10px;font-size:14px;">
-                <a href="#/">Flagship Homepage</a>
-                <a href="#/platform">Agent Capabilities</a>
-                <a href="#/integrations">Google & Channels</a>
-                <a href="#/solutions">Lending Teams</a>
-              </div>
-            </div>
+            ${footerLinks
+              .map(
+                (group) => `
+              <div>
+                <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:var(--color-on-dark);margin-bottom:14px;">${group.title}</div>
+                <div style="display:flex;flex-direction:column;gap:10px;font-size:14px;">
+                  ${group.links.map((l) => `<a href="${l.hash}">${l.label}</a>`).join("")}
+                </div>
+              </div>`
+              )
+              .join("")}
 
             <div>
-              <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:#ffffff;margin-bottom:14px;">Company Portal</div>
-              <div style="display:flex;flex-direction:column;gap:10px;font-size:14px;">
-                <a href="#/login">Company Sign In</a>
-                <a href="#/onboarding">Register New Company</a>
-                <a href="#/app/overview">Live Dashboard Demo</a>
-                <a href="#/app/borrowers">Borrowers & Loans</a>
-              </div>
-            </div>
-
-            <div>
-              <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:#ffffff;margin-bottom:14px;">Live Verification</div>
-              <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;color:#94a3b8;">
-                <span>Frontend: paypulse-omega.vercel.app</span>
+              <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:var(--color-on-dark);margin-bottom:14px;">Safety Surface</div>
+              <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;color:var(--color-on-dark-subtle);">
+                <span>Human gate: reviewer_confirmed = true</span>
+                <span>Failed retry: allow_retry_failed = true</span>
+                <span>Preview default: dry_run = true</span>
                 <span>WhatsApp: Green-API + Meta Cloud API</span>
-                <span>Human Gate: reviewer_confirmed</span>
-                <span>Planned: Full Google Stack + Multi-Tenant DB</span>
               </div>
             </div>
           </div>
 
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:24px;font-size:12.5px;color:#64748b;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:24px;font-size:12.5px;color:var(--color-on-dark-subtle);">
             <span>PayPulse Agentic Operations Platform — Prototype Preview</span>
-            <span>Tokens: Emerald Ledger (#059669) + Obsidian AI Surfaces (#0F172A)</span>
+            <span>Emerald Ledger (#059669) + Warm Obsidian (#201D1D)</span>
           </div>
         </div>
       </footer>
     `;
   }
 
-  /* -------------------- Page 1: Flagship Homepage -------------------- */
+  /* -------------------- Page 1: Flint-Inspired Flagship Homepage -------------------- */
   function renderHomepage() {
     const sim = DATA.simScenarios[state.simScenario];
     const stage = DATA.pipelineStages[state.pipelineStage];
@@ -225,161 +301,351 @@
       state.bentoFilter === "all" ? true : l.dueBucket === state.bentoFilter
     );
     const role = DATA.rolesShowcase[state.roleTab];
+    const faqItems = [
+      {
+        q: "Why not just use a generic chatbot?",
+        a: "A chatbot can write a polite message, but it cannot prove which loan record it read. PayPulse binds every draft to a tenant-scoped ledger row, a deterministic due-date calculation, a verified WhatsApp sender, and an operator sign-off trail."
+      },
+      {
+        q: "Does PayPulse contact borrowers without a human?",
+        a: "No. Every drafted reminder stays in a pending state until an authorized company reviewer inspects the borrower, amount, and exact copy. The dispatch endpoint rejects anything without reviewer_confirmed = true."
+      },
+      {
+        q: "Can multiple lending companies share one platform safely?",
+        a: "Each company receives its own isolated workspace with separate borrowers, loans, reminders, WhatsApp credentials, AI settings, and audit history. A loan officer only sees rows belonging to their own company_id."
+      },
+      {
+        q: "What happens when WhatsApp delivery fails?",
+        a: "Queued requests are never presented as delivered. PayPulse records API acceptance, webhook events, and Sync Delivery results separately, then exposes the exact failure reason so an operator can retry with allow_retry_failed = true."
+      },
+      {
+        q: "Can it connect to our Google Sheets loan book?",
+        a: "The platform is designed around Google Workspace. The prototype shows two-way Google Sheets sync, Google Sign-In OAuth, Gemini drafting, and Gmail formal-notice fallback alongside Green-API and Meta WhatsApp rails."
+      }
+    ];
 
     return `
       ${renderPublicNav("#/")}
 
-      <main>
-        <!-- HERO: Editorial Split + Gemini-Caliber Interactive Agent Simulator -->
-        <section class="hero-section">
-          <div class="container-editorial">
-            <div class="hero-split-grid">
-              <div>
-                <span class="eyebrow-pill">
-                  <span class="pulse-dot"></span>
-                  <span>Autonomous Recovery Agent + Multi-Company SaaS</span>
-                </span>
+      <main class="flint-page">
+        <!-- HERO: Editorial split + animated autonomous loop motif -->
+        <section class="flint-hero" id="top">
+          <div class="container-editorial flint-hero-grid">
+            <div class="flint-hero-copy" data-reveal>
+              <span class="eyebrow-pill flint-eyebrow">
+                <span class="pulse-dot"></span>
+                <span>Agentic recovery, human-approved</span>
+              </span>
 
-                <h1 class="hero-title">
-                  Autonomous AI for loan returns, built with human control.
-                </h1>
+              <h1 class="flint-hero-title">
+                Agentic speed.<br />
+                <span>Human control.</span>
+              </h1>
 
-                <p class="hero-lead">
-                  Every lending company gets its own isolated dashboard to track borrowers, loan principals, installment return dates, and personalized WhatsApp reminders — powered by Google integrations and real delivery verification.
-                </p>
+              <p class="flint-hero-lead">
+                PayPulse runs the entire loan-return loop for your lending company — finds due installments, drafts respectful WhatsApp reminders, waits for your approval, then verifies delivery.
+              </p>
 
-                <div class="hero-cta-cluster">
-                  <a href="#/app/overview" class="btn-pill btn-pill-primary">
-                    <span>Launch Company Dashboard</span>
-                    <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
-                  </a>
-                  <a href="#/platform" class="btn-secondary-link">
-                    <span>Explore Agent Workflow</span>
-                    <span>${iconSvg("arrowRight", 15)}</span>
-                  </a>
-                </div>
-
-                <div class="hero-trust-strip">
-                  <div class="hero-trust-item">
-                    <span style="color:var(--color-primary);display:inline-flex;">${iconSvg("shieldCheck", 18)}</span>
-                    <span>Mandatory Human Approval Gate</span>
-                  </div>
-                  <div class="hero-trust-item">
-                    <span style="color:var(--color-primary);display:inline-flex;">${iconSvg("building", 18)}</span>
-                    <span>Isolated Dashboard Per Company</span>
-                  </div>
-                  <div class="hero-trust-item">
-                    <span style="color:var(--color-primary);display:inline-flex;">${iconSvg("table", 18)}</span>
-                    <span>Google Gemini + Sheets + Sign-In</span>
-                  </div>
-                  <div class="hero-trust-item">
-                    <span style="color:var(--color-primary);display:inline-flex;">${iconSvg("send", 18)}</span>
-                    <span>Live Green-API & Meta Receipts</span>
-                  </div>
-                </div>
+              <div class="hero-cta-cluster">
+                <a href="#/onboarding" class="btn-pill btn-pill-primary">
+                  <span>Get Started</span>
+                  <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
+                </a>
+                <button type="button" class="btn-secondary-link" data-scroll-target="agent-demo">
+                  <span>See the agent work</span>
+                  <span>${iconSvg("arrowRight", 15)}</span>
+                </button>
               </div>
 
-              <!-- Interactive Obsidian Simulator -->
-              <div class="bezel-dark-outer">
-                <div class="bezel-dark-inner">
-                  <div class="sim-header">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <span class="eyebrow-pill eyebrow-pill-dark">
-                        <span class="pulse-dot pulse-dot-bright"></span>
-                        <span>Live Agent Trace</span>
-                      </span>
-                    </div>
-                    <span class="font-mono" style="font-size:11.5px;color:#94a3b8;">${esc(sim.modelTag)}</span>
-                  </div>
+              <div class="flint-proof-rail" aria-label="Platform proof points" data-reveal-stagger>
+                <div class="flint-proof-item">
+                  <span class="flint-proof-icon">${iconSvg("shieldCheck", 18)}</span>
+                  <span><strong>100% gated</strong><br />Human approval required</span>
+                </div>
+                <div class="flint-proof-item">
+                  <span class="flint-proof-icon">${iconSvg("building", 18)}</span>
+                  <span><strong>Per-company</strong><br />Isolated tenant workspace</span>
+                </div>
+                <div class="flint-proof-item">
+                  <span class="flint-proof-icon">${iconSvg("table", 18)}</span>
+                  <span><strong>Google-native</strong><br />Sheets, Gemini, Gmail, OAuth</span>
+                </div>
+                <div class="flint-proof-item">
+                  <span class="flint-proof-icon">${iconSvg("send", 18)}</span>
+                  <span><strong>Verified receipts</strong><br />Green-API + Meta webhooks</span>
+                </div>
+              </div>
+            </div>
 
-                  <div class="sim-body">
-                    <div class="sim-scenario-tabs" role="tablist" aria-label="Simulator scenarios">
-                      ${Object.values(DATA.simScenarios)
-                        .map(
-                          (sc) => `
-                        <button type="button"
-                          class="sim-tab-btn ${state.simScenario === sc.id ? "active" : ""}"
-                          data-sim-tab="${sc.id}">
-                          ${esc(sc.tabLabel)}
-                        </button>`
-                        )
-                        .join("")}
-                    </div>
+            <div class="flint-hero-art" data-reveal>
+              <div class="flint-loop-shell" role="img" aria-label="PayPulse loan-return loop: find dues, draft reminders, human approval, dispatch, verify, learn">
+                <div class="flint-loop-glow flint-loop-glow-a"></div>
+                <div class="flint-loop-glow flint-loop-glow-b"></div>
+                <svg class="flint-loop-svg" viewBox="0 0 520 520" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="flintLoopGradient" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="var(--color-primary)" />
+                      <stop offset="48%" stop-color="var(--color-primary-lift)" />
+                      <stop offset="100%" stop-color="var(--color-osmo-electric)" />
+                    </linearGradient>
+                    <filter id="flintLoopShadow" x="-40%" y="-40%" width="180%" height="180%">
+                      <feGaussianBlur stdDeviation="9" />
+                    </filter>
+                  </defs>
+                  <circle cx="260" cy="260" r="178" fill="none" stroke="rgba(32,29,29,0.08)" stroke-width="30" />
+                  <circle cx="260" cy="260" r="178" fill="none" stroke="url(#flintLoopGradient)" stroke-width="14" stroke-linecap="round" stroke-dasharray="250 868" filter="url(#flintLoopShadow)" opacity="0.45" />
+                  <circle cx="260" cy="260" r="178" fill="none" stroke="url(#flintLoopGradient)" stroke-width="8" stroke-linecap="round" stroke-dasharray="250 868" />
+                  <circle cx="260" cy="82" r="7" fill="var(--color-primary)" />
+                  <circle cx="438" cy="260" r="7" fill="var(--color-primary-lift)" />
+                  <circle cx="260" cy="438" r="7" fill="var(--color-obsidian)" />
+                  <circle cx="82" cy="260" r="7" fill="var(--color-primary-bright)" />
+                </svg>
 
-                    <div class="sim-prompt-box">
-                      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                        <span style="font-size:11px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.08em;color:#6ee7b7;">${esc(sim.companyBadge)}</span>
-                        <span style="font-size:11px;font-family:var(--font-mono);color:#94a3b8;">SSE Stream</span>
-                      </div>
-                      <div style="font-size:13.5px;color:#f1f5f9;font-weight:500;">"${esc(sim.userPrompt)}"</div>
-                    </div>
+                <div class="flint-loop-core">
+                  <span class="flint-loop-kicker">PAYPULSE AGENT</span>
+                  <span class="flint-loop-mark">${iconSvg("sparkles", 30)}</span>
+                  <strong>Return loop active</strong>
+                  <span class="font-mono">tenant scoped · human gated</span>
+                </div>
 
-                    <div>
-                      ${sim.steps
-                        .map(
-                          (st, idx) => `
-                        <div class="sim-trace-step">
-                          <span style="width:22px;height:22px;border-radius:6px;background:rgba(52,211,153,0.16);color:#6ee7b7;font-family:var(--font-mono);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
-                            ${idx + 1}
-                          </span>
-                          <div style="min-width:0;flex:1;">
-                            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-                              <span class="font-mono" style="font-size:12px;color:#a7f3d0;font-weight:600;">${esc(st.tool)}()</span>
-                              <span class="font-mono" style="font-size:11px;color:#94a3b8;">${esc(st.latency)}</span>
-                            </div>
-                            <div style="font-size:12.5px;color:#cbd5e1;margin-top:3px;line-height:1.45;">${esc(st.detail)}</div>
-                          </div>
-                        </div>`
-                        )
-                        .join("")}
-                    </div>
+                <div class="flint-loop-node loop-node-a"><span>01</span> Find due</div>
+                <div class="flint-loop-node loop-node-b"><span>02</span> Draft</div>
+                <div class="flint-loop-node loop-node-c"><span>03</span> Approve</div>
+                <div class="flint-loop-node loop-node-d"><span>04</span> Dispatch</div>
+                <div class="flint-loop-node loop-node-e"><span>05</span> Verify</div>
+                <div class="flint-loop-node loop-node-f"><span>06</span> Learn</div>
+              </div>
 
-                    <div class="sim-draft-card">
-                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-                        <span style="font-size:12px;font-weight:700;color:#6ee7b7;">Prepared Draft -> ${esc(sim.draftTarget)}</span>
-                      </div>
-                      <p style="margin:0;font-size:13px;line-height:1.55;color:#e2e8f0;font-style:italic;">
-                        "${esc(sim.draftMessage)}"
-                      </p>
+              <div class="flint-hero-caption">
+                <span class="pulse-dot pulse-dot-bright"></span>
+                <span>Find due returns → draft → human gate → verified receipt → smarter next cycle</span>
+              </div>
+            </div>
+          </div>
+        </section>
 
-                      <div class="sim-approve-row">
-                        <span style="font-size:12px;color:#94a3b8;">
-                          ${state.simApproved
-                            ? `Receipt ID <span class="font-mono" style="color:#6ee7b7;">${esc(sim.sentReceipt.messageId)}</span> — ${esc(sim.sentReceipt.status)}`
-                            : esc(sim.gateNote)}
-                        </span>
-                        <button type="button" id="simApproveBtn" class="btn-sim-approve ${state.simApproved ? "dispatched" : ""}">
-                          ${iconSvg(state.simApproved ? "check" : "send", 15)}
-                          <span>${state.simApproved ? "Dispatched & Verified" : "Approve & Dispatch"}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+        <!-- Integrated-with band -->
+        <section class="flint-integrated-band" aria-label="Integrated with">
+          <div class="container-editorial flint-integrated-inner">
+            <span class="flint-integrated-label">Integrated With</span>
+            <div class="flint-integrated-logos osmo-marquee" aria-label="Integrated with Google Gemini, Google Sheets, Google Sign-In, Gmail, Green-API and Meta WhatsApp">
+              <div class="osmo-marquee-track">
+                <div class="osmo-marquee-set">
+                  <span class="osmo-marquee-item">Google Gemini</span>
+                  <span class="osmo-marquee-item">Google Sheets</span>
+                  <span class="osmo-marquee-item">Google Sign-In</span>
+                  <span class="osmo-marquee-item">Gmail</span>
+                  <span class="osmo-marquee-item">Green-API</span>
+                  <span class="osmo-marquee-item">Meta WhatsApp</span>
+                </div>
+                <div class="osmo-marquee-set" aria-hidden="true">
+                  <span class="osmo-marquee-item">Google Gemini</span>
+                  <span class="osmo-marquee-item">Google Sheets</span>
+                  <span class="osmo-marquee-item">Google Sign-In</span>
+                  <span class="osmo-marquee-item">Gmail</span>
+                  <span class="osmo-marquee-item">Green-API</span>
+                  <span class="osmo-marquee-item">Meta WhatsApp</span>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- SECTION 2: Interactive 6-Stage Autonomous Recovery Loop -->
-        <section class="section-breath">
+        <!-- Customer proof quote -->
+        <section class="flint-section flint-quote-section">
           <div class="container-editorial">
-            <div class="section-header-split" data-reveal>
+            <figure class="flint-quote-card" data-reveal>
+              <div class="flint-quote-mark">“</div>
+              <blockquote>
+                PayPulse gives our loan officers the speed of an AI assistant and the discipline of a branch manager. Drafts arrive ready, but nothing reaches a borrower until we approve it.
+              </blockquote>
+              <figcaption>
+                <span class="flint-quote-avatar">AS</span>
+                <span>
+                  <strong>Ayesha Siddiqui</strong>
+                  <small>Loan Ops Lead · Indus Microfinance Co. · Prototype scenario</small>
+                </span>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <!-- Problem section -->
+        <section class="flint-section flint-problem-section" id="problem">
+          <div class="container-editorial">
+            <div class="flint-section-head" data-reveal>
               <div>
-                <span class="eyebrow-pill">End-to-End Architecture</span>
-                <h2 class="section-title">How PayPulse operates from loan entry to verified receipt.</h2>
+                <span class="eyebrow-pill">The operations problem</span>
+                <h2 class="flint-section-title">Why loan returns keep stalling.</h2>
               </div>
-              <p class="section-subtitle">
-                Unlike generic chatbots, PayPulse binds deterministic loan database math with AI message drafting and a strict operator approval boundary.
+              <p class="flint-section-subtitle">
+                Lending teams do not lack effort. They lack a clean loop between the loan book, the borrower conversation, and the proof that a message actually landed.
+              </p>
+            </div>
+
+            <div class="flint-problem-grid" data-reveal data-reveal-stagger>
+              <article class="flint-problem-card flint-problem-card-lead">
+                <span class="flint-problem-number">01</span>
+                <h3>The ledger and the conversation drift apart.</h3>
+                <p>
+                  Due dates live in a spreadsheet, reminders live in a phone, and delivery proof lives in a provider dashboard. Reconciling them eats the morning.
+                </p>
+                <div class="flint-problem-foot">
+                  <span>${iconSvg("table", 17)}</span> Sheets → WhatsApp → receipt → ledger
+                </div>
+              </article>
+
+              <article class="flint-problem-card">
+                <span class="flint-problem-number">02</span>
+                <h3>Generic messages strain relationships.</h3>
+                <p>
+                  Borrowers respond to respect and precision. A blast that ignores installment number, exact balance, or prior history creates noise instead of settlement.
+                </p>
+              </article>
+
+              <article class="flint-problem-card">
+                <span class="flint-problem-number">03</span>
+                <h3>“Sent” is not the same as delivered.</h3>
+                <p>
+                  API acceptance, handset delivery, and borrower reply are different states. PayPulse never hides that distinction behind a green checkmark.
+                </p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- Solution + interactive live agent demo -->
+        <section class="flint-section flint-solution-section" id="agent-demo">
+          <div class="container-editorial">
+            <div class="flint-section-head flint-section-head-light" data-reveal>
+              <div>
+                <span class="eyebrow-pill eyebrow-pill-dark">Your solution: PayPulse</span>
+                <h2 class="flint-section-title">One agent. The whole return loop.</h2>
+              </div>
+              <p class="flint-section-subtitle">
+                PayPulse watches the loan book, prepares respectful drafts, brings your team in at the exact decision point, and learns from every confirmed receipt.
+              </p>
+            </div>
+
+            <div class="flint-loop-steps" data-reveal data-reveal-stagger>
+              ${["Find Opportunity", "Create Draft", "Human Review", "Dispatch", "Verify Receipt", "Learn & Sync"]
+                .map(
+                  (label, idx) => `
+                <div class="flint-loop-step">
+                  <span class="font-mono">0${idx + 1}</span>
+                  <strong>${label}</strong>
+                  ${idx < 5 ? `<span class="flint-loop-arrow">${iconSvg("arrowRight", 14)}</span>` : ""}
+                </div>`
+                )
+                .join("")}
+            </div>
+
+            <div class="flint-sim-showcase bezel-dark-outer" data-reveal>
+              <div class="bezel-dark-inner">
+                <div class="sim-header">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <span class="eyebrow-pill eyebrow-pill-dark">
+                      <span class="pulse-dot pulse-dot-bright"></span>
+                      <span>Live Agent Trace</span>
+                    </span>
+                    <span style="font-size:12.5px;color:var(--color-on-dark-subtle);">Try a scenario below</span>
+                  </div>
+                  <span class="font-mono" style="font-size:11.5px;color:var(--color-on-dark-subtle);">${esc(sim.modelTag)}</span>
+                </div>
+
+                <div class="sim-body">
+                  <div class="sim-scenario-tabs" role="group" aria-label="Simulator scenarios">
+                    ${Object.values(DATA.simScenarios)
+                      .map(
+                        (sc) => `
+                      <button type="button"
+                        class="sim-tab-btn ${state.simScenario === sc.id ? "active" : ""}"
+                        aria-pressed="${state.simScenario === sc.id ? "true" : "false"}"
+                        data-sim-tab="${sc.id}">
+                        ${esc(sc.tabLabel)}
+                      </button>`
+                      )
+                      .join("")}
+                  </div>
+
+                  <div class="sim-prompt-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                      <span style="font-size:11px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.08em;color:var(--color-primary-glow);">${esc(sim.companyBadge)}</span>
+                      <span style="font-size:11px;font-family:var(--font-mono);color:var(--color-on-dark-subtle);">SSE Stream</span>
+                    </div>
+                    <div style="font-size:13.5px;color:var(--color-on-dark);font-weight:500;">"${esc(sim.userPrompt)}"</div>
+                  </div>
+
+                  <div>
+                    ${sim.steps
+                      .map(
+                        (st, idx) => `
+                      <div class="sim-trace-step">
+                        <span style="width:22px;height:22px;border-radius:6px;background:rgba(52,211,153,0.16);color:var(--color-primary-glow);font-family:var(--font-mono);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                          ${idx + 1}
+                        </span>
+                        <div style="min-width:0;flex:1;">
+                          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+                            <span class="font-mono" style="font-size:12px;color:var(--color-primary-glow);font-weight:600;">${esc(st.tool)}()</span>
+                            <span class="font-mono" style="font-size:11px;color:var(--color-on-dark-subtle);">${esc(st.latency)}</span>
+                          </div>
+                          <div style="font-size:12.5px;color:var(--color-on-dark-muted);margin-top:3px;line-height:1.45;">${esc(st.detail)}</div>
+                        </div>
+                      </div>`
+                      )
+                      .join("")}
+                  </div>
+
+                  <div class="sim-draft-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                      <span style="font-size:12px;font-weight:700;color:var(--color-primary-glow);">Prepared Draft → ${esc(sim.draftTarget)}</span>
+                    </div>
+                    <p style="margin:0;font-size:13px;line-height:1.55;color:var(--color-on-dark-secondary);font-style:italic;">
+                      "${esc(sim.draftMessage)}"
+                    </p>
+
+                    <div class="sim-approve-row">
+                      <span style="font-size:12px;color:var(--color-on-dark-subtle);" aria-live="polite">
+                        ${state.simApproved
+                          ? `Receipt ID <span class="font-mono" style="color:var(--color-primary-glow);">${esc(sim.sentReceipt.messageId)}</span> — ${esc(sim.sentReceipt.status)}`
+                          : esc(sim.gateNote)}
+                      </span>
+                      <button type="button" id="simApproveBtn" class="btn-sim-approve ${state.simApproved ? "dispatched" : ""}" aria-pressed="${state.simApproved ? "true" : "false"}">
+                        ${iconSvg(state.simApproved ? "check" : "send", 15)}
+                        <span>${state.simApproved ? "Dispatched & Verified" : "Approve & Dispatch"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="flint-agent-note" data-reveal>
+              ${iconSvg("shieldCheck", 18)}
+              <span><strong>Gate invariant:</strong> The dispatch button is a prototype approval simulation. Production calls require <span class="font-mono">reviewer_confirmed = true</span> and start in <span class="font-mono">dry_run = true</span>.</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6-stage operating architecture -->
+        <section class="flint-section flint-work-section" id="workflow">
+          <div class="container-editorial">
+            <div class="flint-section-head" data-reveal>
+              <div>
+                <span class="eyebrow-pill">End-to-end architecture</span>
+                <h2 class="flint-section-title">Built like an operator, not a chatbot.</h2>
+              </div>
+              <p class="flint-section-subtitle">
+                Deterministic loan math, streaming tool traces, tenant isolation, and a strict approval boundary — the agent assists, your policy decides.
               </p>
             </div>
 
             <div class="pipeline-layout" data-reveal>
-              <div class="pipeline-steps-rail" role="tablist" aria-label="Autonomous workflow stages">
+              <div class="pipeline-steps-rail" role="group" aria-label="Autonomous workflow stages">
                 ${DATA.pipelineStages
                   .map(
                     (st, idx) => `
-                  <button type="button" class="pipeline-step-btn ${state.pipelineStage === idx ? "active" : ""}" data-pipeline-idx="${idx}">
+                  <button type="button" class="pipeline-step-btn ${state.pipelineStage === idx ? "active" : ""}" aria-pressed="${state.pipelineStage === idx ? "true" : "false"}" data-pipeline-idx="${idx}">
                     <span class="step-num-badge">${esc(st.num)}</span>
                     <div style="flex:1;min-width:0;">
                       <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--color-ink);">${esc(st.title)}</div>
@@ -403,11 +669,11 @@
                       ${esc(stage.summary)}
                     </p>
 
-                    <div style="background:var(--color-obsidian-panel);color:#e2e8f0;border-radius:16px;padding:18px 20px;border:1px solid rgba(15,23,42,0.12);">
-                      <div style="font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:#6ee7b7;margin-bottom:10px;">
+                    <div style="background:var(--color-obsidian-panel);color:var(--color-on-dark-secondary);border-radius:16px;padding:18px 20px;border:1px solid rgba(255,255,255,0.1);">
+                      <div style="font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:var(--color-primary-glow);margin-bottom:10px;">
                         ${esc(stage.payloadTitle)}
                       </div>
-                      <pre class="font-mono" style="margin:0;font-size:12.5px;line-height:1.65;white-space:pre-wrap;color:#f1f5f9;">${esc(stage.codeLines.join("\n"))}</pre>
+                      <pre class="font-mono" style="margin:0;font-size:12.5px;line-height:1.65;white-space:pre-wrap;color:var(--color-on-dark);">${esc(stage.codeLines.join("\n"))}</pre>
                     </div>
                   </div>
 
@@ -421,20 +687,20 @@
           </div>
         </section>
 
-        <!-- SECTION 3: What It Covers — Asymmetrical Bento (Zero 3-Card Symmetry) -->
-        <section class="section-breath" style="background:var(--color-surface);border-block:1px solid var(--color-border);">
+        <!-- Asymmetrical bento: coverage proof -->
+        <section class="flint-section flint-bento-section" style="background:var(--color-surface);border-block:1px solid var(--color-border);">
           <div class="container-editorial">
-            <div class="section-header-split" data-reveal>
+            <div class="flint-section-head" data-reveal>
               <div>
-                <span class="eyebrow-pill">Core Platform Coverage</span>
-                <h2 class="section-title">One system for borrowers, loan returns, and multi-company control.</h2>
+                <span class="eyebrow-pill">Core platform coverage</span>
+                <h2 class="flint-section-title">One system for borrowers, loan returns, and multi-company control.</h2>
               </div>
-              <p class="section-subtitle">
-                Inspect live interactive widgets below to see how each company manages active loans, return schedules, and honest delivery logs.
+              <p class="flint-section-subtitle">
+                Inspect live widgets below to see how each company manages active loans, return schedules, and honest delivery logs.
               </p>
             </div>
 
-            <div class="bento-asymmetric" data-reveal>
+            <div class="bento-asymmetric" data-reveal data-reveal-stagger>
               <!-- Wide Tile (8 cols): Loan Portfolio & Return Schedule -->
               <div class="bezel-outer span-8">
                 <div class="bezel-inner bento-card-pad">
@@ -453,7 +719,7 @@
                         ]
                           .map(
                             (f) => `
-                          <button type="button" class="status-pill ${state.bentoFilter === f.id ? "status-emerald" : "status-neutral"}" style="cursor:pointer;min-height:32px;padding:4px 12px;" data-bento-filter="${f.id}">
+                          <button type="button" class="status-pill ${state.bentoFilter === f.id ? "status-emerald" : "status-neutral"}" style="cursor:pointer;min-height:32px;padding:4px 12px;" aria-pressed="${state.bentoFilter === f.id ? "true" : "false"}" data-bento-filter="${f.id}">
                             ${f.label}
                           </button>`
                           )
@@ -508,23 +774,23 @@
                 <div class="bezel-dark-inner bento-card-pad">
                   <div>
                     <span class="eyebrow-pill eyebrow-pill-dark">Strict Guardrail</span>
-                    <h3 style="font-size:21px;font-weight:800;color:#ffffff;margin-top:14px;margin-bottom:10px;">
+                    <h3 style="font-size:21px;font-weight:800;color:var(--color-on-dark);margin-top:14px;margin-bottom:10px;">
                       Zero unapproved messages leave your company.
                     </h3>
-                    <p style="font-size:14px;color:#cbd5e1;line-height:1.65;margin:0 0 20px;">
+                    <p style="font-size:14px;color:var(--color-on-dark-muted);line-height:1.65;margin:0 0 20px;">
                       Every AI-drafted return reminder enters a staging state until an authorized team member inspects the recipient, amount, and copy.
                     </p>
                   </div>
 
                   <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:16px;">
-                    <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:12px;color:#94a3b8;">
+                    <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:12px;color:var(--color-on-dark-subtle);">
                       <span>Dispatch Policy</span>
-                      <span class="font-mono" style="color:#6ee7b7;">ENFORCED</span>
+                      <span class="font-mono" style="color:var(--color-primary-glow);">ENFORCED</span>
                     </div>
-                    <div class="font-mono" style="font-size:12.5px;color:#f1f5f9;">
+                    <div class="font-mono" style="font-size:12.5px;color:var(--color-on-dark);">
                       reviewer_confirmed === true
                     </div>
-                    <div style="font-size:12px;color:#94a3b8;margin-top:8px;">
+                    <div style="font-size:12px;color:var(--color-on-dark-subtle);margin-top:8px;">
                       Dry-Run Preview available prior to every live WhatsApp API call.
                     </div>
                   </div>
@@ -549,7 +815,7 @@
                         <span class="status-pill status-warning">API Accepted</span>
                       </div>
                       <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--color-canvas);border:1px solid var(--color-border);">
-                        <span style="font-size:13px;font-weight:600;">2. Sent -> Delivered</span>
+                        <span style="font-size:13px;font-weight:600;">2. Sent → Delivered</span>
                         <span class="status-pill status-emerald">Webhook Verified</span>
                       </div>
                       <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--color-canvas);border:1px solid var(--color-border);">
@@ -615,16 +881,16 @@
           </div>
         </section>
 
-        <!-- SECTION 4: Dedicated Google Ecosystem & Connected Channels Showcase -->
-        <section class="section-breath">
+        <!-- Google ecosystem & WhatsApp rails -->
+        <section class="flint-section flint-integrations-section" id="stack">
           <div class="container-editorial">
-            <div class="section-header-split" data-reveal>
+            <div class="flint-section-head" data-reveal>
               <div>
-                <span class="eyebrow-pill">Google Ecosystem & Channels</span>
-                <h2 class="section-title">Deep Google integration paired with verified WhatsApp rails.</h2>
+                <span class="eyebrow-pill">Google ecosystem & channels</span>
+                <h2 class="flint-section-title">Runs inside the tools your team already trusts.</h2>
               </div>
-              <p class="section-subtitle">
-                Designed around the workflows lending teams already trust — from Google Gemini reasoning and Google Sheets loan books to live Green-API WhatsApp messaging.
+              <p class="flint-section-subtitle">
+                Gemini reasoning, Google Sheets loan books, Google Sign-In, Gmail fallback, and live WhatsApp delivery — configured per company.
               </p>
             </div>
 
@@ -684,10 +950,10 @@
                 <div class="bezel-dark-inner" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;height:100%;">
                   <div>
                     <span class="eyebrow-pill eyebrow-pill-dark">Production WhatsApp Rails</span>
-                    <h3 style="font-size:21px;font-weight:800;color:#ffffff;margin:14px 0 10px;">
+                    <h3 style="font-size:21px;font-weight:800;color:var(--color-on-dark);margin:14px 0 10px;">
                       Green-API & Meta Cloud API working side by side.
                     </h3>
-                    <p style="font-size:14px;color:#cbd5e1;line-height:1.65;margin:0 0 18px;">
+                    <p style="font-size:14px;color:var(--color-on-dark-muted);line-height:1.65;margin:0 0 18px;">
                       Choose direct QR-linked WhatsApp messaging without Meta template delays, or run official verified business templates — configurable per company.
                     </p>
                   </div>
@@ -695,16 +961,16 @@
                   <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
                     <div style="padding:12px 14px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid rgba(52,211,153,0.28);display:flex;justify-content:space-between;align-items:center;">
                       <div>
-                        <div style="font-size:13.5px;font-weight:700;color:#ffffff;">Green-API Direct Text</div>
-                        <div style="font-size:12px;color:#a7f3d0;">Full return messages + /webhooks/green-api</div>
+                        <div style="font-size:13.5px;font-weight:700;color:var(--color-on-dark);">Green-API Direct Text</div>
+                        <div style="font-size:12px;color:var(--color-primary-glow);">Full return messages + /webhooks/green-api</div>
                       </div>
                       <span class="status-pill status-emerald">Live</span>
                     </div>
 
                     <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);display:flex;justify-content:space-between;align-items:center;">
                       <div>
-                        <div style="font-size:13.5px;font-weight:700;color:#ffffff;">Meta WhatsApp Cloud API</div>
-                        <div style="font-size:12px;color:#94a3b8;">Preflight check + template dispatch</div>
+                        <div style="font-size:13.5px;font-weight:700;color:var(--color-on-dark);">Meta WhatsApp Cloud API</div>
+                        <div style="font-size:12px;color:var(--color-on-dark-subtle);">Preflight check + template dispatch</div>
                       </div>
                       <span class="status-pill status-emerald">Live Ready</span>
                     </div>
@@ -720,14 +986,14 @@
           </div>
         </section>
 
-        <!-- SECTION 5: Interactive Role Switcher + Final Conversion -->
-        <section class="section-breath" style="background:var(--color-surface);border-top:1px solid var(--color-border);">
+        <!-- Roles -->
+        <section class="flint-section flint-roles-section" style="background:var(--color-surface);border-top:1px solid var(--color-border);">
           <div class="container-editorial">
             <div class="bezel-outer" data-reveal>
               <div class="bezel-inner" style="padding:36px;">
                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px;">
                   <div>
-                    <span class="eyebrow-pill">Built for Every Role</span>
+                    <span class="eyebrow-pill">Built for every role</span>
                     <h2 style="font-size:28px;font-weight:800;margin-top:10px;">How your lending team uses PayPulse daily</h2>
                   </div>
 
@@ -736,7 +1002,8 @@
                       .map(
                         ([key, val]) => `
                       <button type="button" class="btn-secondary-link"
-                        style="min-height:40px;padding:8px 16px;${state.roleTab === key ? "background:var(--color-ink);color:#ffffff;border-color:var(--color-ink);" : ""}"
+                        style="min-height:40px;padding:8px 16px;${state.roleTab === key ? "background:var(--color-ink);color:var(--color-on-dark);border-color:var(--color-ink);" : ""}"
+                        aria-pressed="${state.roleTab === key ? "true" : "false"}"
                         data-role-tab="${key}">
                         ${esc(val.label)}
                       </button>`
@@ -777,6 +1044,115 @@
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Plans -->
+        <section class="flint-section flint-plans-section" id="plans">
+          <div class="container-editorial">
+            <div class="flint-section-head" data-reveal>
+              <div>
+                <span class="eyebrow-pill">Ways to run PayPulse</span>
+                <h2 class="flint-section-title">Pick the right level of involvement.</h2>
+              </div>
+              <p class="flint-section-subtitle">
+                Both plans keep the human approval gate. The difference is who watches the queue and tunes the operating cadence.
+              </p>
+            </div>
+
+            <div class="flint-plan-grid" data-reveal data-reveal-stagger>
+              <article class="flint-plan-card">
+                <div class="flint-plan-top">
+                  <span class="eyebrow-pill">For in-house teams</span>
+                  <h3>Guided</h3>
+                  <p>Your loan officers run the daily return queue with PayPulse doing the heavy lifting.</p>
+                  <div class="flint-plan-price">Custom <span>/ company workspace</span></div>
+                </div>
+                <div class="flint-plan-features">
+                  <span>${iconSvg("check", 16)} Isolated company dashboard</span>
+                  <span>${iconSvg("check", 16)} Gemini / Groq draft generation</span>
+                  <span>${iconSvg("check", 16)} Google Sheets + WhatsApp rails</span>
+                  <span>${iconSvg("check", 16)} Mandatory operator approval</span>
+                </div>
+                <a href="#/onboarding" class="btn-pill btn-pill-dark flint-plan-cta">
+                  <span>Start Guided</span>
+                  <span class="btn-icon-nest">${iconSvg("arrowUpRight", 15)}</span>
+                </a>
+              </article>
+
+              <article class="flint-plan-card flint-plan-card-featured">
+                <div class="flint-plan-featured-tag">FULLY MANAGED</div>
+                <div class="flint-plan-top">
+                  <span class="eyebrow-pill">For lean credit teams</span>
+                  <h3>Fully Managed</h3>
+                  <p>PayPulse operations helps configure cadence, monitor delivery, and keep the loop improving.</p>
+                  <div class="flint-plan-price">Custom <span>/ portfolio</span></div>
+                </div>
+                <div class="flint-plan-features">
+                  <span>${iconSvg("check", 16)} Everything in Guided</span>
+                  <span>${iconSvg("check", 16)} Cadence & tone policy tuning</span>
+                  <span>${iconSvg("check", 16)} Delivery failure triage</span>
+                  <span>${iconSvg("check", 16)} Your approver still holds the final gate</span>
+                </div>
+                <a href="#/onboarding" class="btn-pill btn-pill-primary flint-plan-cta">
+                  <span>Talk to PayPulse</span>
+                  <span class="btn-icon-nest">${iconSvg("arrowUpRight", 15)}</span>
+                </a>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- FAQ -->
+        <section class="flint-section flint-faq-section" id="faq">
+          <div class="container-editorial flint-faq-grid">
+            <div data-reveal>
+              <span class="eyebrow-pill">Common questions</span>
+              <h2 class="flint-section-title">Why teams choose an agent, not another bot.</h2>
+              <p class="flint-section-subtitle">
+                The question is not whether AI can write a reminder. It is whether it can operate safely inside a regulated lending workflow.
+              </p>
+              <a href="#/platform" class="btn-secondary-link" style="margin-top:18px;">
+                <span>Read platform architecture</span>
+                <span>${iconSvg("arrowRight", 15)}</span>
+              </a>
+            </div>
+
+            <div class="flint-faq-list" data-reveal>
+              ${faqItems
+                .map(
+                  (item, idx) => `
+                <div class="flint-faq-item ${state.faqOpen === idx ? "open" : ""}">
+                  <button type="button" data-faq-idx="${idx}" aria-expanded="${state.faqOpen === idx}">
+                    <span>${esc(item.q)}</span>
+                    <span class="flint-faq-toggle">${iconSvg(state.faqOpen === idx ? "close" : "plus", 16)}</span>
+                  </button>
+                  ${state.faqOpen === idx ? `<p>${esc(item.a)}</p>` : ""}
+                </div>`
+                )
+                .join("")}
+            </div>
+          </div>
+        </section>
+
+        <!-- Closing CTA -->
+        <section class="flint-final-cta">
+          <div class="container-editorial flint-final-cta-inner" data-reveal>
+            <div>
+              <span class="eyebrow-pill eyebrow-pill-dark">Ready when your team is</span>
+              <h2>Give PayPulse the returns.<br />Keep the final say.</h2>
+              <p>Connect your loan book, choose your WhatsApp rail, and watch the first approval-ready draft appear in minutes.</p>
+            </div>
+            <div class="flint-final-cta-actions">
+              <a href="#/onboarding" class="btn-pill btn-pill-primary">
+                <span>Get Started</span>
+                <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
+              </a>
+              <a href="#/app/overview" class="btn-pill btn-pill-ghost">
+                <span>Explore the Dashboard</span>
+                <span class="btn-icon-nest">${iconSvg("arrowRight", 16)}</span>
+              </a>
             </div>
           </div>
         </section>
@@ -849,26 +1225,26 @@
                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px;">
                   <div>
                     <span class="eyebrow-pill eyebrow-pill-dark">SSE Streaming Telemetry</span>
-                    <h2 style="font-size:24px;color:#ffffff;margin-top:10px;">Real-time Reasoning vs. Deterministic Action</h2>
+                    <h2 style="font-size:24px;color:var(--color-on-dark);margin-top:10px;">Real-time Reasoning vs. Deterministic Action</h2>
                   </div>
-                  <span class="font-mono" style="font-size:12px;color:#94a3b8;">POST /agent/chat/stream</span>
+                  <span class="font-mono" style="font-size:12px;color:var(--color-on-dark-subtle);">POST /agent/chat/stream</span>
                 </div>
 
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;">
                   <div style="padding:18px;border-radius:16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);">
-                    <div class="font-mono" style="font-size:11px;color:#6ee7b7;">01 · GROUNDED SQL</div>
-                    <h3 style="font-size:16px;color:#ffffff;margin:8px 0 6px;">Zero Numeric Hallucination</h3>
-                    <p style="font-size:13.5px;color:#cbd5e1;margin:0;">Every loan balance, installment date, and phone number originates strictly from your company's database rows.</p>
+                    <div class="font-mono" style="font-size:11px;color:var(--color-primary-glow);">01 · GROUNDED SQL</div>
+                    <h3 style="font-size:16px;color:var(--color-on-dark);margin:8px 0 6px;">Zero Numeric Hallucination</h3>
+                    <p style="font-size:13.5px;color:var(--color-on-dark-muted);margin:0;">Every loan balance, installment date, and phone number originates strictly from your company's database rows.</p>
                   </div>
                   <div style="padding:18px;border-radius:16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);">
-                    <div class="font-mono" style="font-size:11px;color:#6ee7b7;">02 · STREAMING TRACE</div>
-                    <h3 style="font-size:16px;color:#ffffff;margin:8px 0 6px;">Auditable Step-by-Step Logs</h3>
-                    <p style="font-size:13.5px;color:#cbd5e1;margin:0;">Loan officers inspect every tool invocation live before trusting or approving the AI agent's recommendation.</p>
+                    <div class="font-mono" style="font-size:11px;color:var(--color-primary-glow);">02 · STREAMING TRACE</div>
+                    <h3 style="font-size:16px;color:var(--color-on-dark);margin:8px 0 6px;">Auditable Step-by-Step Logs</h3>
+                    <p style="font-size:13.5px;color:var(--color-on-dark-muted);margin:0;">Loan officers inspect every tool invocation live before trusting or approving the AI agent's recommendation.</p>
                   </div>
                   <div style="padding:18px;border-radius:16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);">
-                    <div class="font-mono" style="font-size:11px;color:#6ee7b7;">03 · IDEMPOTENT DISPATCH</div>
-                    <h3 style="font-size:16px;color:#ffffff;margin:8px 0 6px;">Duplicate-Send Prevention</h3>
-                    <p style="font-size:13.5px;color:#cbd5e1;margin:0;">Guards against accidental double-messaging the same borrower for the same installment return cycle.</p>
+                    <div class="font-mono" style="font-size:11px;color:var(--color-primary-glow);">03 · IDEMPOTENT DISPATCH</div>
+                    <h3 style="font-size:16px;color:var(--color-on-dark);margin:8px 0 6px;">Duplicate-Send Prevention</h3>
+                    <p style="font-size:13.5px;color:var(--color-on-dark-muted);margin:0;">Guards against accidental double-messaging the same borrower for the same installment return cycle.</p>
                   </div>
                 </div>
               </div>
@@ -1001,10 +1377,10 @@
                 <div class="bezel-dark-outer">
                   <div class="bezel-dark-inner" style="padding:24px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                      <strong style="font-size:17px;color:#ffffff;">Green-API + Meta WhatsApp Rails</strong>
+                      <strong style="font-size:17px;color:var(--color-on-dark);">Green-API + Meta WhatsApp Rails</strong>
                       <span class="status-pill status-emerald">Live Verified</span>
                     </div>
-                    <p style="margin:0;font-size:14px;color:#cbd5e1;">
+                    <p style="margin:0;font-size:14px;color:var(--color-on-dark-muted);">
                       Production-proven WhatsApp dispatch via QR-linked Green-API instances or approved Meta templates, backed by /webhooks/green-api, /webhooks/whatsapp, and on-demand delivery sync.
                     </p>
                   </div>
@@ -1045,7 +1421,8 @@
                 .map(
                   ([key, val]) => `
                 <button type="button" class="btn-secondary-link"
-                  style="${state.solutionIndustry === key ? "background:var(--color-ink);color:#ffffff;border-color:var(--color-ink);" : ""}"
+                  style="${state.solutionIndustry === key ? "background:var(--color-ink);color:var(--color-on-dark);border-color:var(--color-ink);" : ""}"
+                  aria-pressed="${state.solutionIndustry === key ? "true" : "false"}"
                   data-solution-tab="${key}">
                   ${esc(val.title)}
                 </button>`
@@ -1090,7 +1467,7 @@
                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px;">
                   <div>
                     <span class="eyebrow-pill eyebrow-pill-dark">Return Cadence Simulator</span>
-                    <h2 style="font-size:24px;color:#ffffff;margin-top:10px;">Inspect tone evolution across loan return milestones</h2>
+                    <h2 style="font-size:24px;color:var(--color-on-dark);margin-top:10px;">Inspect tone evolution across loan return milestones</h2>
                   </div>
                 </div>
 
@@ -1108,10 +1485,10 @@
 
                 <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:22px;">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
-                    <strong style="font-size:16px;color:#ffffff;">${esc(cadence.offset)} — ${esc(cadence.title)}</strong>
+                    <strong style="font-size:16px;color:var(--color-on-dark);">${esc(cadence.offset)} — ${esc(cadence.title)}</strong>
                     <span class="status-pill ${cadence.badgeClass}">${esc(cadence.status)}</span>
                   </div>
-                  <p style="margin:0;font-size:14.5px;line-height:1.65;color:#e2e8f0;font-style:italic;">
+                  <p style="margin:0;font-size:14.5px;line-height:1.65;color:var(--color-on-dark-secondary);font-style:italic;">
                     "${esc(cadence.sampleText)}"
                   </p>
                 </div>
@@ -1248,12 +1625,13 @@
 
     const overdueCount = cmp.loans.filter((l) => l.dueBucket === "overdue").length;
     const pendingApprovals = cmp.reminders.filter((r) => r.status === "queued" && !state.dispatchedIds[r.id]).length;
+    const pendingReminders = cmp.reminders.filter((r) => r.status === "queued" && !state.dispatchedIds[r.id]);
 
     const navItems = [
       { key: "overview", hash: "#/app/overview", label: "Overview", icon: "layers", badge: "" },
-      { key: "borrowers", hash: "#/app/borrowers", label: "Borrowers & Loans", icon: "wallet", badge: String(cmp.loans.length) },
-      { key: "due-queue", hash: "#/app/due-queue", label: "Due & Return Queue", icon: "clock", badge: overdueCount ? String(overdueCount) : "" },
-      { key: "reminders", hash: "#/app/reminders", label: "Reminders & Delivery", icon: "send", badge: pendingApprovals ? String(pendingApprovals) : "" },
+      { key: "borrowers", hash: "#/app/borrowers", label: "Borrowers & Loans", icon: "wallet", badge: String(cmp.loans.length), tone: "neutral" },
+      { key: "due-queue", hash: "#/app/due-queue", label: "Due & Return Queue", icon: "clock", badge: overdueCount ? String(overdueCount) : "", tone: "danger" },
+      { key: "reminders", hash: "#/app/reminders", label: "Reminders & Delivery", icon: "send", badge: pendingApprovals ? String(pendingApprovals) : "", tone: "warning" },
       { key: "agent", hash: "#/app/agent", label: "Company AI Agent", icon: "sparkles", badge: "" },
       { key: "settings", hash: "#/app/settings", label: "Company Settings", icon: "gear", badge: "" }
     ];
@@ -1278,10 +1656,10 @@
             <div class="font-mono" style="font-size:24px;font-weight:700;color:var(--color-primary);margin-top:8px;">${formatMoney(totalRecovered, cmp.currency)}</div>
             <div style="font-size:12px;color:var(--color-ink-secondary);margin-top:6px;">Synced from receipts & Sheets</div>
           </div>
-          <div class="kpi-block" style="${overdueExposure > 0 ? "border-color:var(--color-danger-border);" : ""}">
-            <div style="font-size:12px;color:var(--color-danger-ink);font-weight:600;">Overdue Return Exposure</div>
-            <div class="font-mono" style="font-size:24px;font-weight:700;color:var(--color-danger);margin-top:8px;">${formatMoney(overdueExposure, cmp.currency)}</div>
-            <div style="font-size:12px;color:var(--color-danger-ink);margin-top:6px;">${overdueCount} loans requiring follow-up</div>
+          <div class="kpi-block" style="${overdueExposure > 0 ? "border-color:var(--color-danger-border);background:var(--color-danger-soft);" : ""}">
+            <div style="font-size:12px;color:${overdueExposure > 0 ? "var(--color-danger-ink)" : "var(--color-ink-muted)"};font-weight:600;">Overdue Return Exposure</div>
+            <div class="font-mono" style="font-size:24px;font-weight:700;color:${overdueExposure > 0 ? "var(--color-danger)" : "var(--color-ink)"};margin-top:8px;">${formatMoney(overdueExposure, cmp.currency)}</div>
+            <div style="font-size:12px;color:${overdueExposure > 0 ? "var(--color-danger-ink)" : "var(--color-ink-secondary)"};margin-top:6px;">${overdueCount ? `${overdueCount} ${overdueCount === 1 ? "loan" : "loans"} requiring follow-up` : "No overdue exposure — all returns on track"}</div>
           </div>
         </div>
 
@@ -1329,34 +1707,33 @@
             <div class="dash-panel">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
                 <h2 style="font-size:17px;font-weight:800;">Pending Human Approval</h2>
-                <span class="status-pill status-warning">${pendingApprovals} waiting</span>
+                <span class="status-pill ${pendingApprovals > 0 ? "status-warning" : "status-neutral"}">${pendingApprovals} waiting</span>
               </div>
               ${
-                cmp.reminders.length
-                  ? cmp.reminders
+                pendingReminders.length
+                  ? pendingReminders
                       .slice(0, 2)
-                      .map((r) => {
-                        const isSent = state.dispatchedIds[r.id] || r.status === "sent";
-                        return `
+                      .map(
+                        (r) => `
                         <div style="padding:13px;border-radius:12px;background:var(--color-canvas);border:1px solid var(--color-border);margin-bottom:10px;">
                           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                             <strong style="font-size:13.5px;">${esc(r.borrowerName)}</strong>
                             <span class="font-mono" style="font-size:12.5px;font-weight:700;">${formatMoney(r.amount, cmp.currency)}</span>
                           </div>
-                          <div style="font-size:12px;color:var(--color-ink-muted);margin:4px 0 10px;">${esc(r.loanRef)} · ${isSent ? "Sent via WhatsApp" : esc(r.statusLabel)}</div>
+                          <div style="font-size:12px;color:var(--color-ink-muted);margin:4px 0 10px;">${esc(r.loanRef)} · ${esc(r.statusLabel)}</div>
                           <button type="button" class="btn-secondary-link" style="min-height:34px;padding:5px 12px;font-size:12px;" data-open-dispatch="${r.id}">
-                            ${isSent ? "Inspect Receipt" : "Review & Send"}
+                            Review & Send
                           </button>
-                        </div>`;
-                      })
+                        </div>`
+                      )
                       .join("")
-                  : `<p style="font-size:13.5px;color:var(--color-ink-muted);margin:0;">No staged reminders yet.</p>`
+                  : `<p style="font-size:13.5px;color:var(--color-ink-muted);margin:0;">No reminders awaiting approval. Stage one from the Due & Return Queue.</p>`
               }
             </div>
 
-            <div class="dash-panel" style="background:var(--color-obsidian-panel);color:#ffffff;border-color:rgba(255,255,255,0.12);">
+            <div class="dash-panel" style="background:var(--color-obsidian-panel);color:var(--color-on-dark);border-color:rgba(255,255,255,0.12);">
               <span class="eyebrow-pill eyebrow-pill-dark">Connected Infrastructure</span>
-              <div style="margin-top:12px;font-size:13.5px;color:#cbd5e1;display:flex;flex-direction:column;gap:8px;">
+              <div style="margin-top:12px;font-size:13.5px;color:var(--color-on-dark-muted);display:flex;flex-direction:column;gap:8px;">
                 <div><strong>WhatsApp:</strong> ${esc(cmp.whatsappSender)}</div>
                 <div><strong>AI Engine:</strong> ${esc(cmp.aiModel)}</div>
                 <div><strong>Google Sync:</strong> ${esc(cmp.googleSheet)}</div>
@@ -1370,10 +1747,10 @@
         <div class="dash-panel">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:18px;">
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn-secondary-link" style="${state.borrowerSubTab === "loans" ? "background:var(--color-ink);color:#fff;border-color:var(--color-ink);" : ""}" data-borrower-subtab="loans">
+              <button type="button" class="btn-secondary-link" style="${state.borrowerSubTab === "loans" ? "background:var(--color-primary-soft);border-color:rgba(5,150,105,0.35);color:var(--color-primary-ink);font-weight:700;" : ""}" data-borrower-subtab="loans">
                 Loans & Return Ledger (${cmp.loans.length})
               </button>
-              <button type="button" class="btn-secondary-link" style="${state.borrowerSubTab === "borrowers" ? "background:var(--color-ink);color:#fff;border-color:var(--color-ink);" : ""}" data-borrower-subtab="borrowers">
+              <button type="button" class="btn-secondary-link" style="${state.borrowerSubTab === "borrowers" ? "background:var(--color-primary-soft);border-color:rgba(5,150,105,0.35);color:var(--color-primary-ink);font-weight:700;" : ""}" data-borrower-subtab="borrowers">
                 Borrower Profiles (${cmp.borrowers.length})
               </button>
             </div>
@@ -1607,28 +1984,30 @@
           <div class="bezel-dark-outer">
             <div class="bezel-dark-inner" style="padding:24px;display:flex;flex-direction:column;justify-content:space-between;min-height:460px;">
               <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.1);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--color-border);">
                   <span class="eyebrow-pill eyebrow-pill-dark">Tenant Copilot — ${esc(cmp.name)}</span>
-                  <span class="font-mono" style="font-size:11.5px;color:#94a3b8;">${esc(cmp.aiModel)}</span>
+                  <span class="font-mono" style="font-size:11.5px;color:var(--color-on-dark-subtle);">${esc(cmp.aiModel)}</span>
+                  <!-- Focus indicator for eyebrow pill -->
+                  <span class="eyebrow-focus-helper" style="opacity:0;transition:opacity var(--duration-fast) var(--ease-fluid);"></span>
                 </div>
 
                 <div style="display:flex;flex-direction:column;gap:14px;">
                   ${cmp.agentMessages
                     .map((m) =>
                       m.role === "user"
-                        ? `<div style="align-self:flex-end;max-width:85%;background:var(--color-primary);color:#fff;padding:12px 16px;border-radius:16px 16px 4px 16px;font-size:14px;">${esc(m.text)}</div>`
-                        : `<div style="align-self:flex-start;max-width:92%;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);padding:14px 16px;border-radius:16px 16px 16px 4px;">
-                            <div class="font-mono" style="font-size:11px;color:#6ee7b7;margin-bottom:6px;">${esc(m.trace)}</div>
-                            <div style="font-size:14px;color:#f1f5f9;line-height:1.6;">${esc(m.text)}</div>
+                        ? `<div style="align-self:flex-end;max-width:85%;background:var(--color-primary);color:var(--color-on-primary);padding:14px 16px;border-radius:16px 16px 4px 16px;font-size:14px;box-shadow:0 1px 2px rgba(32,29,29,0.05);">${esc(m.text)}</div>`
+                        : `<div style="align-self:flex-start;max-width:92%;background:var(--color-surface);border:1px solid var(--color-border);padding:14px 16px;border-radius:16px 16px 16px 4px;box-shadow:0 1px 2px rgba(32,29,29,0.05);">
+                            <div class="font-mono" style="font-size:11px;color:var(--color-primary-glow);margin-bottom:6px;">${esc(m.trace)}</div>
+                            <div style="font-size:14px;color:var(--color-on-dark);line-height:1.6;">${esc(m.text)}</div>
                            </div>`
                     )
                     .join("")}
                 </div>
               </div>
 
-              <form id="agentPromptForm" style="display:flex;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.1);">
-                <input id="agentPromptInput" aria-label="Ask Company AI Agent" class="form-control" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.15);color:#fff;" placeholder="Ask about ${esc(cmp.name)} borrowers, overdue loans, or draft reminders..." />
-                <button type="submit" class="btn-sim-approve" style="white-space:nowrap;">Run Agent</button>
+              <form id="agentPromptForm" style="display:flex;gap:12px;margin:20px 0;padding-top:14px;border-top:1px solid var(--color-border);align-items:end;">
+                <input id="agentPromptInput" aria-label="Ask Company AI Agent" class="form-control" style="min-width:0;flex:1;background:var(--color-on-dark-subtle);border:1px solid var(--color-border-subtle);color:var(--color-on-dark);padding:10px 14px;border-radius:10px;placeholder='Ask about borrowers, loans, or draft reminders...' onfocus='this.style.background=var(--color-on-dark);this.style.borderColor=var(--color-primary);this.style.boxShadow=0 0 0 3px rgba(5,150,105,0.14);' onblur='this.style.background=var(--color-on-dark-subtle);this.style.borderColor=var(--color-border-subtle);this.style.boxShadow=null;' />
+                <button type="submit" class="btn-sim-approve" style="min-width:140px;padding:10px 16px;font-size:13px;background:var(--color-primary);color:var(--color-on-primary);border-radius:10px;cursor:pointer;transition:background var(--duration-fast) var(--ease-out-snappy),transform var(--duration-fast) var(--ease-out-snappy),box-shadow var(--duration-fast) var(--ease-fluid);">Run Agent</button>
               </form>
             </div>
           </div>
@@ -1639,14 +2018,17 @@
               This AI session has SQL read/draft access strictly inside <strong>${esc(cmp.id)}</strong> and cannot read any other organization's customers or loans.
             </p>
             <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
-              <div class="status-pill status-emerald" style="justify-content:space-between;padding:8px 12px;">
-                <span>Company Context Isolation</span><strong>Locked</strong>
+              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--color-primary-soft);color:var(--color-primary-ink);transition:background var(--duration-fast) var(--ease-out-snappy);">
+                <span>🔒</span>
+                <span>Company Context Isolation</span>
               </div>
-              <div class="status-pill status-emerald" style="justify-content:space-between;padding:8px 12px;">
-                <span>Human Send Gate</span><strong>Required</strong>
+              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--color-warning-soft);color:var(--color-warning-ink);transition:background var(--duration-fast) var(--ease-out-snappy);">
+                <span>⚠️</span>
+                <span>Human Send Gate Required</span>
               </div>
-              <div class="status-pill status-info" style="justify-content:space-between;padding:8px 12px;">
-                <span>AI Engine</span><strong>${esc(cmp.aiModel)}</strong>
+              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--color-info-soft);color:var(--color-info-ink);transition:background var(--duration-fast) var(--ease-out-snappy);">
+                <span>🤖</span>
+                <span>AI Engine: ${esc(cmp.aiModel)}</span>
               </div>
             </div>
           </div>
@@ -1741,12 +2123,12 @@
               ${navItems
                 .map(
                   (item) => `
-                <a href="${item.hash}" class="dash-nav-btn ${viewKey === item.key ? "active" : ""}" data-close-dash>
+                <a href="${item.hash}" class="dash-nav-btn ${viewKey === item.key ? "active" : ""}" ${viewKey === item.key ? 'aria-current="page"' : ""} data-close-dash>
                   <span style="display:flex;align-items:center;gap:10px;">
                     ${iconSvg(item.icon, 17)}
                     <span>${esc(item.label)}</span>
                   </span>
-                  ${item.badge ? `<span class="font-mono" style="font-size:11px;padding:2px 7px;border-radius:999px;background:rgba(15,23,42,0.08);">${esc(item.badge)}</span>` : ""}
+                  ${item.badge ? `<span class="dash-nav-badge dash-nav-badge-${item.tone || "neutral"}">${esc(item.badge)}</span>` : ""}
                 </a>`
                 )
                 .join("")}
@@ -1763,12 +2145,12 @@
         <div class="dash-main">
           <header class="dash-topbar">
             <div style="display:flex;align-items:center;gap:12px;">
-              <button type="button" id="openDashDrawer" class="mobile-dash-drawer-btn" aria-label="Open company menu">
+              <button type="button" id="openDashDrawer" class="mobile-dash-drawer-btn" aria-label="Open company menu" aria-controls="dashSidebar" aria-expanded="${state.dashSidebarOpen ? "true" : "false"}">
                 ${iconSvg("menu", 19)}
               </button>
-              <div>
+              <div class="dash-topbar-copy">
                 <h1 style="font-size:18px;font-weight:800;">${esc(cmp.name)}</h1>
-                <div style="font-size:12px;color:var(--color-ink-muted);">Isolated Dashboard · ${esc(cmp.whatsappProvider)} · ${esc(cmp.aiModel)}</div>
+                <div class="dash-topbar-sub">Isolated Dashboard · ${esc(cmp.whatsappProvider)} · ${esc(cmp.aiModel)}</div>
               </div>
             </div>
 
@@ -1816,6 +2198,11 @@
               </div>
               <div style="padding:14px;border-radius:12px;background:var(--color-primary-soft);border:1px solid rgba(5,150,105,0.22);font-size:13.5px;color:var(--color-ink);margin-bottom:16px;">
                 "${esc(rem.message)}"
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+                <span class="status-pill status-emerald" style="font-size:11px;">reviewer_confirmed = true</span>
+                <span class="status-pill status-neutral" style="font-size:11px;">dry_run = true</span>
+                <span class="status-pill status-neutral" style="font-size:11px;">allow_retry_failed = true</span>
               </div>
               <div style="display:flex;justify-content:flex-end;gap:10px;">
                 <button type="button" class="btn-secondary-link" style="min-height:40px;" data-close-modal>Close</button>
@@ -1878,7 +2265,14 @@
 
   /* -------------------- Render & Event Binding -------------------- */
   function setupRevealObserver() {
-    const els = Array.from(document.querySelectorAll("[data-reveal]"));
+    const els = Array.from(document.querySelectorAll("[data-reveal], [data-reveal-stagger]"));
+
+    document.querySelectorAll("[data-reveal-stagger]").forEach((parent) => {
+      Array.from(parent.children).forEach((child, index) => {
+        child.style.setProperty("--stagger-index", String(Math.min(index, 8)));
+      });
+    });
+
     const revealVisibleAndPassed = (observer) => {
       const limit = window.innerHeight + 120;
       els.forEach((el) => {
@@ -1908,6 +2302,52 @@
     });
   }
 
+  function setupDirectionalHover() {
+    const selector = ".btn-pill, .btn-secondary-link, .nav-link-pill, [data-bento-filter]";
+    document.querySelectorAll(selector).forEach((el) => {
+      if (el.dataset.directionalBound === "1") return;
+      el.dataset.directionalBound = "1";
+
+      el.addEventListener("pointerenter", (event) => {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const x = (event.clientX - rect.left) / rect.width;
+        const y = (event.clientY - rect.top) / rect.height;
+        const sides = [
+          { origin: "left center", distance: x },
+          { origin: "right center", distance: 1 - x },
+          { origin: "center top", distance: y },
+          { origin: "center bottom", distance: 1 - y }
+        ];
+        const nearest = sides.reduce((best, side) => (side.distance < best.distance ? side : best), sides[0]);
+        el.style.setProperty("--hover-origin", nearest.origin);
+      });
+    });
+  }
+
+  function setupSpotlight() {
+    const selector = ".bento-asymmetric > .bezel-outer, .bento-asymmetric > .bezel-dark-outer, .flint-plan-card";
+    document.querySelectorAll(selector).forEach((el) => {
+      if (el.dataset.spotlightBound === "1") return;
+      el.dataset.spotlightBound = "1";
+
+      el.addEventListener("pointermove", (event) => {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const x = Math.round(((event.clientX - rect.left) / rect.width) * 100);
+        const y = Math.round(((event.clientY - rect.top) / rect.height) * 100);
+        el.style.setProperty("--spot-x", `${x}%`);
+        el.style.setProperty("--spot-y", `${y}%`);
+      });
+
+      el.addEventListener("pointerleave", () => {
+        el.style.setProperty("--spot-x", "50%");
+        el.style.setProperty("--spot-y", "50%");
+      });
+    });
+  }
+
   function render() {
     const route = window.location.hash || "#/";
     state.route = route;
@@ -1934,6 +2374,16 @@
 
     bindEvents();
     setupRevealObserver();
+
+    if (state.pendingScrollTarget) {
+      const target = document.getElementById(state.pendingScrollTarget);
+      if (target) {
+        requestAnimationFrame(() => {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+      state.pendingScrollTarget = "";
+    }
   }
 
   function bindEvents() {
@@ -1948,6 +2398,33 @@
     document.querySelectorAll("[data-close-mobile]").forEach((el) => {
       el.addEventListener("click", () => {
         state.mobileMenuOpen = false;
+      });
+    });
+
+    document.querySelectorAll("[data-scroll-target]").forEach((el) => {
+      el.addEventListener("click", (event) => {
+        event.preventDefault();
+        const targetId = el.dataset.scrollTarget;
+        state.mobileMenuOpen = false;
+        state.pendingScrollTarget = targetId;
+
+        if (window.location.hash && window.location.hash !== "#/") {
+          window.location.hash = "#/";
+        } else {
+          const target = document.getElementById(targetId);
+          if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+          state.pendingScrollTarget = "";
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-faq-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.faqIdx);
+        state.faqOpen = state.faqOpen === idx ? -1 : idx;
+        render();
       });
     });
 
@@ -2122,16 +2599,11 @@
 
     const backdrop = document.getElementById("mobileDashBackdrop");
     if (backdrop) {
-      backdrop.addEventListener("click", () => {
-        state.dashSidebarOpen = false;
-        render();
-      });
+      backdrop.addEventListener("click", closeDashDrawer);
     }
 
     document.querySelectorAll("[data-close-dash]").forEach((el) => {
-      el.addEventListener("click", () => {
-        state.dashSidebarOpen = false;
-      });
+      el.addEventListener("click", closeDashDrawer);
     });
 
     document.querySelectorAll("[data-borrower-subtab]").forEach((btn) => {
@@ -2174,6 +2646,15 @@
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.modalType = null;
+        render();
+      });
+    });
+
+    document.querySelectorAll(".modal-overlay.open").forEach((overlay) => {
+      overlay.addEventListener("click", (event) => {
+        if (event.target !== overlay) return;
+        state.modalType = null;
+        state.modalReminderId = null;
         render();
       });
     });
@@ -2296,11 +2777,39 @@
         render();
       });
     }
+
+    setupDirectionalHover();
+    setupSpotlight();
+  }
+
+  let pageTransitionTimer = null;
+  function playPageTransition() {
+    const curtain = document.getElementById("pageTransitionCurtain");
+    if (!curtain) return;
+    curtain.classList.remove("is-active");
+    void curtain.offsetWidth;
+    curtain.classList.add("is-active");
+    if (pageTransitionTimer) window.clearTimeout(pageTransitionTimer);
+    pageTransitionTimer = window.setTimeout(() => curtain.classList.remove("is-active"), 720);
   }
 
   window.addEventListener("hashchange", () => {
+    playPageTransition();
     window.scrollTo({ top: 0, behavior: "instant" });
     render();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (state.modalType) {
+      state.modalType = null;
+      state.modalReminderId = null;
+      render();
+      return;
+    }
+    if (state.dashSidebarOpen) {
+      closeDashDrawer();
+    }
   });
 
   window.addEventListener("DOMContentLoaded", render);

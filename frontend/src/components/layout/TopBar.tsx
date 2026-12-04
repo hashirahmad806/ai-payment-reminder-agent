@@ -4,6 +4,7 @@ import {
   LockKey,
   LockKeyOpen,
   PlusCircle,
+  SignOut,
 } from '@phosphor-icons/react'
 import { Button } from '../ui/Button'
 
@@ -15,6 +16,7 @@ interface TopBarProps {
   refreshing: boolean
   onOpenMobileNav: () => void
   onOpenConnection: () => void
+  onSignOut: () => void
   onRefresh: () => void
   onCreateDrafts: () => void
 }
@@ -33,6 +35,7 @@ export function TopBar({
   refreshing,
   onOpenMobileNav,
   onOpenConnection,
+  onSignOut,
   onRefresh,
   onCreateDrafts,
 }: TopBarProps) {
@@ -84,6 +87,18 @@ export function TopBar({
                 : 'API Connection'}
           </span>
         </button>
+
+        {hasApiKey && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            title="Sign out of the console"
+            aria-label="Sign out of the console"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-ink)]"
+          >
+            <SignOut size={15} weight="bold" />
+          </button>
+        )}
 
         <Button
           variant="secondary"

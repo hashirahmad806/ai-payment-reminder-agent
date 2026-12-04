@@ -1,0 +1,21 @@
+{
+  "name": "PayPulse — AI WhatsApp Payment Reminder Agent",
+  "short_name": "PayPulse",
+  "description": "Autonomous loan recovery platform with multi-company isolation, Google stack, and WhatsApp rails",
+  "icons": [
+    {
+      "src": "/design/paypulse-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/design/paypulse-logo.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ],
+  "theme_color": "#059669",
+  "background_color": "#f7f4f0",
+  "display": "standalone",
+  "orientation": "portrait"
+}

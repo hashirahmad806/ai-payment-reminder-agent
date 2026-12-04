@@ -9,6 +9,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: ButtonSize
   loading?: boolean
   icon?: ReactNode
+  trailingIcon?: ReactNode
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
@@ -34,6 +35,7 @@ export function Button({
   loading = false,
   disabled,
   icon,
+  trailingIcon,
   children,
   className = '',
   type = 'button',
@@ -60,6 +62,9 @@ export function Button({
         icon && <span className="shrink-0 inline-flex items-center">{icon}</span>
       )}
       {children && <span>{children}</span>}
+      {trailingIcon && !loading && (
+        <span className="shrink-0 inline-flex items-center">{trailingIcon}</span>
+      )}
     </button>
   )
 }

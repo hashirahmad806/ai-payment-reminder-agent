@@ -12,7 +12,9 @@ npm run dev
 
 During local development, `vite.config.ts` proxies `/api/*` directly to `https://ai-payment-reminder-agent.onrender.com` so the console works immediately without CORS issues.
 
-- Click **`API Connection`** in the top bar (or health pill in the sidebar) to paste your `APP_API_KEY` (`X-API-Key` header) or switch between `/api` (dev proxy) and your direct Render URL.
+- The console opens on a **sign-in screen**. Paste your `APP_API_KEY` (`X-API-Key` header), optionally expand **Connection details** to switch between `/api` (dev proxy) and your direct Render URL, then verify. The key is stored in `sessionStorage` only; **Sign out** in the top bar clears it.
+- Deployments whose root payload reports `api_key_protected=false` skip the gate and can enter without a key.
+- After signing in, **API Connection** in the top bar (or the health pill in the sidebar) still allows changing the URL or key.
 
 ## Production Build & Static Hosting (Render / Vercel)
 
