@@ -1,13 +1,13 @@
 import {
   CheckSquareOffset,
   ClockCountdown,
-  Pulse,
   Robot,
   SquaresFour,
   UsersThree,
   X,
 } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { BrandMark } from '../BrandMark'
 import type {
   HealthResponse,
   NavRoute,
@@ -114,9 +114,7 @@ export function Sidebar({
       <div className="flex flex-col gap-6">
         <div className="flex items-center justify-between px-2.5">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)] text-white flex items-center justify-center shadow-xs">
-              <Pulse size={19} weight="bold" />
-            </div>
+            <BrandMark className="h-8 w-8 shrink-0 rounded-lg" />
             <div className="flex flex-col">
               <span className="text-base font-bold tracking-tight text-[var(--color-ink)] leading-none">
                 PayPulse

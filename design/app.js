@@ -57,6 +57,30 @@
     if (trigger) trigger.setAttribute("aria-expanded", "false");
   }
 
+  function setPublicMenuOpen(isOpen, restoreFocus = true) {
+    state.mobileMenuOpen = isOpen;
+    const overlay = document.getElementById("mobileOverlayMenu");
+    const trigger = document.getElementById("hamburgerToggle");
+    const closeButton = document.getElementById("closeMenuToggle");
+
+    if (overlay) {
+      overlay.classList.toggle("open", isOpen);
+      overlay.setAttribute("aria-hidden", String(!isOpen));
+    }
+    if (trigger) trigger.setAttribute("aria-expanded", String(isOpen));
+    document.body.classList.toggle("public-menu-open", isOpen);
+
+    if ((isOpen && closeButton) || (restoreFocus && trigger)) {
+      window.setTimeout(() => {
+        if (state.mobileMenuOpen !== isOpen) return;
+        const focusTarget = isOpen
+          ? document.getElementById("closeMenuToggle")
+          : document.getElementById("hamburgerToggle");
+        if (focusTarget) focusTarget.focus();
+      });
+    }
+  }
+
   function iconSvg(name, size = 18) {
     const props = `width="${size}" height="${size}" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
     const paths = {
@@ -138,6 +162,15 @@
       { hash: "#/solutions", label: "Customers" },
       { hash: "#/", label: "Pricing", scrollTarget: "plans" }
     ];
+    const authActions = `
+      <div class="nav-actions-row public-nav-actions">
+        <a href="#/login" class="nav-signin-btn">Sign In</a>
+        <a href="#/onboarding" class="btn-pill btn-pill-primary public-nav-cta" aria-label="Get Started">
+          <span>Get Started</span>
+          <span class="btn-icon-nest">${iconSvg("arrowUpRight", 15)}</span>
+        </a>
+      </div>
+    `;
 
     return `
       <div class="announcement-ribbon">
@@ -150,63 +183,83 @@
 
       <header class="public-nav-wrapper">
         <nav class="public-nav-pill" aria-label="Primary navigation">
-          <a href="#/" class="brand-lockup">
-            <span class="brand-mark">${iconSvg("sparkles", 18)}</span>
-            <span>PayPulse</span>
-            <span class="status-pill status-emerald" style="font-size:10px;padding:2px 8px;">Agentic SaaS</span>
-          </a>
-
-          <div class="nav-links-row">
-            ${links
-              .map(
-                (l) =>
-                  `<a href="${l.hash}" ${l.scrollTarget ? `data-scroll-target="${l.scrollTarget}"` : ""} class="nav-link-pill ${currentRoute === l.hash && !l.scrollTarget ? "active" : ""}">${l.label}</a>`
-              )
-              .join("")}
-          </div>
-
-          <div class="nav-actions-row">
-            <a href="#/login" class="nav-signin-btn">Company Sign In</a>
-            <a href="#/onboarding" class="btn-pill btn-pill-primary" style="min-height:40px;padding:4px 6px 4px 16px;font-size:13px;">
-              <span>Get Started</span>
-              <span class="btn-icon-nest" style="width:30px;height:30px;">${iconSvg("arrowUpRight", 15)}</span>
-            </a>
-          </div>
-
-          <button type="button" id="hamburgerToggle" class="hamburger-btn" aria-label="Toggle navigation menu" aria-expanded="${state.mobileMenuOpen}">
-            <span class="hamburger-line top"></span>
-            <span class="hamburger-line bottom"></span>
+          <button type="button" id="hamburgerToggle" class="nav-menu-trigger" aria-controls="mobileOverlayMenu" aria-expanded="${state.mobileMenuOpen}" aria-label="Open navigation menu">
+            ${iconSvg("menu", 19)}
+            <span>Menu</span>
           </button>
+          <a href="#/" class="public-nav-brand" aria-label="PayPulse home">
+            <span class="public-nav-brand-mark" aria-hidden="true">${brandMarkSvg(34)}</span>
+            <span class="public-nav-brand-name">PayPulse</span>
+          </a>
+          ${authActions}
         </nav>
       </header>
 
-      <div id="mobileOverlayMenu" class="mobile-menu-overlay ${state.mobileMenuOpen ? "open" : ""}" aria-hidden="${!state.mobileMenuOpen}">
-        <div>
-          <div style="font-size:11px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.14em;color:var(--color-on-dark-subtle);margin-bottom:14px;">Navigation</div>
-          ${links
-            .map(
-              (l) => `
-              <a href="${l.hash}" ${l.scrollTarget ? `data-scroll-target="${l.scrollTarget}"` : ""} class="mobile-nav-item" data-close-mobile>
-                <span>${l.label}</span>
-                <span>${iconSvg("arrowRight", 20)}</span>
-              </a>`
-            )
-            .join("")}
-          <a href="#/login" class="mobile-nav-item" data-close-mobile>
-            <span>Company Sign In & Onboarding</span>
-            <span>${iconSvg("arrowRight", 20)}</span>
-          </a>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:12px;">
-          <a href="#/onboarding" class="btn-pill btn-pill-primary" style="justify-content:space-between;" data-close-mobile>
-            <span>Create Your Company Workspace</span>
-            <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
-          </a>
-          <a href="#/app/overview" class="btn-pill btn-pill-ghost" style="justify-content:space-between;" data-close-mobile>
-            <span>Explore Live Dashboard</span>
-            <span class="btn-icon-nest">${iconSvg("arrowUpRight", 16)}</span>
-          </a>
-        </div>
+      <div id="mobileOverlayMenu" class="public-menu-overlay ${state.mobileMenuOpen ? "open" : ""}" aria-hidden="${!state.mobileMenuOpen}">
+        <section class="public-menu-panel" role="dialog" aria-modal="true" aria-labelledby="publicMenuTitle">
+          <h2 id="publicMenuTitle" class="public-menu-visually-hidden">PayPulse navigation</h2>
+          <header class="public-menu-header">
+            <button type="button" id="closeMenuToggle" class="nav-menu-trigger public-menu-close" aria-label="Close navigation menu">
+              ${iconSvg("close", 19)}
+              <span>Close</span>
+            </button>
+            <a href="#/" class="public-nav-brand public-menu-brand" aria-label="PayPulse home" data-close-mobile>
+              <span class="public-nav-brand-mark" aria-hidden="true">${brandMarkSvg(34)}</span>
+              <span class="public-nav-brand-name">PayPulse</span>
+            </a>
+            ${authActions}
+          </header>
+
+          <div class="public-menu-content">
+            <div class="public-menu-link-groups">
+              <nav class="public-menu-link-group" aria-label="Explore PayPulse">
+                <h3 class="public-menu-section-label">Explore</h3>
+                ${links
+                  .map(
+                    (link, index) => `
+                      <a href="${link.hash}" ${link.scrollTarget ? `data-scroll-target="${link.scrollTarget}"` : ""} class="public-menu-link ${currentRoute === link.hash && !link.scrollTarget ? "is-current" : ""}" ${currentRoute === link.hash && !link.scrollTarget ? 'aria-current="page"' : ""} data-close-mobile style="--menu-order:${index}">
+                        <span>${link.label}</span>
+                        <span class="public-menu-link-icon">${iconSvg("arrowUpRight", 17)}</span>
+                      </a>`
+                  )
+                  .join("")}
+              </nav>
+              <nav class="public-menu-link-group" aria-label="Company">
+                <h3 class="public-menu-section-label">Company</h3>
+                <a href="#/login" class="public-menu-link" data-close-mobile style="--menu-order:0">
+                  <span>Company Sign In</span>
+                  <span class="public-menu-link-icon">${iconSvg("arrowUpRight", 17)}</span>
+                </a>
+                <a href="#/onboarding" class="public-menu-link" data-close-mobile style="--menu-order:1">
+                  <span>Create Workspace</span>
+                  <span class="public-menu-link-icon">${iconSvg("arrowUpRight", 17)}</span>
+                </a>
+                <a href="#/app/overview" class="public-menu-link" data-close-mobile style="--menu-order:2">
+                  <span>Live Dashboard</span>
+                  <span class="public-menu-link-icon">${iconSvg("arrowUpRight", 17)}</span>
+                </a>
+              </nav>
+            </div>
+
+            <aside class="public-menu-feature">
+              <div class="public-menu-feature-top">
+                <span>PayPulse Agent</span>
+                <span class="public-menu-feature-status"><span></span> Human-gated</span>
+              </div>
+              <div class="public-menu-feature-visual" aria-hidden="true">
+                <span class="public-menu-orbit public-menu-orbit-wide"></span>
+                <span class="public-menu-orbit public-menu-orbit-tight"></span>
+                <span class="public-menu-feature-mark">${brandMarkSvg(58)}</span>
+              </div>
+              <h3>Every reminder stays under human control.</h3>
+              <p>Google-connected workflows with approval before WhatsApp dispatch.</p>
+              <a href="#/integrations" class="public-menu-feature-link" data-close-mobile>
+                <span>Explore integrations</span>
+                ${iconSvg("arrowRight", 17)}
+              </a>
+            </aside>
+          </div>
+        </section>
       </div>
     `;
   }
@@ -244,46 +297,53 @@
 
     return `
       <footer class="site-footer flint-footer">
-        <div class="container-editorial">
+        <div class="container-editorial footer-container">
           <div class="footer-grid">
             <div class="footer-brand-block">
-              <div class="brand-lockup" style="color:var(--color-on-dark);margin-bottom:12px;">
-                <span class="brand-mark">${iconSvg("sparkles", 18)}</span>
-                <span>PayPulse</span>
+              <div class="brand-lockup footer-brand-lockup">
+                <span class="brand-mark">
+                  <img class="footer-brand-logo" src="./paypulse-logo.svg" alt="PayPulse" />
+                </span>
               </div>
-              <p style="font-size:14px;line-height:1.65;color:var(--color-on-dark-subtle);max-width:38ch;margin:0 0 18px;">
+              <p class="footer-description">
                 Agentic loan-return operations for lending organizations. Google-aware, WhatsApp-native, and always gated by a human approval step.
               </p>
-              <div class="status-pill status-emerald" style="background:rgba(16,185,129,0.12);color:var(--color-primary-glow);border-color:rgba(16,185,129,0.3);">
+              <div class="status-pill status-emerald footer-status-pill">
                 <span class="pulse-dot pulse-dot-bright"></span>
                 <span>Stage 2 Interactive Visual Prototype</span>
               </div>
             </div>
 
-            ${footerLinks
-              .map(
-                (group) => `
-              <div>
-                <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:var(--color-on-dark);margin-bottom:14px;">${group.title}</div>
-                <div style="display:flex;flex-direction:column;gap:10px;font-size:14px;">
-                  ${group.links.map((l) => `<a href="${l.hash}">${l.label}</a>`).join("")}
-                </div>
-              </div>`
-              )
-              .join("")}
-
-            <div>
-              <div style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:var(--color-on-dark);margin-bottom:14px;">Safety Surface</div>
-              <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;color:var(--color-on-dark-subtle);">
-                <span>Human gate: reviewer_confirmed = true</span>
-                <span>Failed retry: allow_retry_failed = true</span>
-                <span>Preview default: dry_run = true</span>
-                <span>WhatsApp: Green-API + Meta Cloud API</span>
-              </div>
-            </div>
+            <nav class="footer-nav-columns" aria-label="Footer navigation">
+              ${footerLinks
+                .map(
+                  (group) => `
+                <div class="footer-link-group">
+                  <h2 class="footer-group-title">${esc(group.title)}</h2>
+                  <div class="footer-link-list">
+                    ${group.links.map((l) => `<a class="footer-link" href="${l.hash}">${esc(l.label)}</a>`).join("")}
+                  </div>
+                </div>`
+                )
+                .join("")}
+            </nav>
           </div>
 
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:24px;font-size:12.5px;color:var(--color-on-dark-subtle);">
+          <section class="footer-safety" aria-label="Safety Surface">
+            <h2 class="footer-safety-title">Safety Surface</h2>
+            <div class="footer-safety-list">
+              <div class="footer-safety-item"><span class="footer-safety-dot"></span><span>Human gate: reviewer_confirmed = true</span></div>
+              <div class="footer-safety-item"><span class="footer-safety-dot"></span><span>Failed retry: allow_retry_failed = true</span></div>
+              <div class="footer-safety-item"><span class="footer-safety-dot"></span><span>Preview default: dry_run = true</span></div>
+              <div class="footer-safety-item"><span class="footer-safety-dot"></span><span>WhatsApp: Green-API + Meta Cloud API</span></div>
+            </div>
+          </section>
+
+          <div class="footer-wordmark-band" data-reveal>
+            <span class="footer-wordmark" aria-hidden="true">PayPulse</span>
+          </div>
+
+          <div class="footer-bottom">
             <span>PayPulse Agentic Operations Platform — Prototype Preview</span>
             <span>Emerald Ledger (#059669) + Warm Obsidian (#201D1D)</span>
           </div>
@@ -1980,58 +2040,132 @@
       `;
     } else if (viewKey === "agent") {
       bodyHtml = `
-        <div class="dash-two-col">
-          <div class="bezel-dark-outer">
-            <div class="bezel-dark-inner" style="padding:24px;display:flex;flex-direction:column;justify-content:space-between;min-height:460px;">
+        <div class="dash-two-col agent-workspace">
+          <section class="dash-panel agent-chat-panel" aria-label="Company AI Agent conversation">
+            <header class="agent-chat-header">
+              <div class="agent-chat-title">
+                <span class="agent-chat-mark">${iconSvg("sparkles", 19)}</span>
+                <div>
+                  <span class="agent-section-kicker">Company AI Agent</span>
+                  <h2>Portfolio assistant</h2>
+                  <p>Ask about returns, borrowers, and payment patterns.</p>
+                </div>
+              </div>
+              <div class="agent-session-badges">
+                <span class="status-pill status-emerald">
+                  <span class="pulse-dot"></span>
+                  Company scoped
+                </span>
+                <span class="agent-model-badge">${iconSvg("layers", 14)} ${esc(cmp.aiModel)}</span>
+              </div>
+            </header>
+
+            <div class="agent-thread" role="log" aria-label="Recent agent conversation" aria-live="polite">
+              <div class="agent-thread-meta">
+                <span>Recent session</span>
+                <span>${esc(cmp.name)} · Private workspace</span>
+              </div>
+              ${cmp.agentMessages
+                .map((m) => {
+                  const formattedText = esc(m.text)
+                    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+                    .replace(/`([^`]+)`/g, "<code>$1</code>");
+                  return m.role === "user"
+                    ? `<article class="agent-message agent-message-user">
+                        <div class="agent-message-label">You</div>
+                        <p class="agent-message-copy">${formattedText}</p>
+                      </article>`
+                    : `<article class="agent-message agent-message-assistant">
+                        <div class="agent-response-heading">
+                          <span class="agent-response-mark">${iconSvg("sparkles", 15)}</span>
+                          <div>
+                            <strong>PayPulse assistant</strong>
+                            <span>Company-specific response</span>
+                          </div>
+                        </div>
+                        <div class="agent-message-copy">${formattedText}</div>
+                        <details class="agent-trace-details">
+                          <summary>${iconSvg("shieldCheck", 14)} Review company scope &amp; checks</summary>
+                          <p>${esc(m.trace)}</p>
+                        </details>
+                      </article>`;
+                })
+                .join("")}
+            </div>
+
+            <form id="agentPromptForm" class="agent-composer">
+              <label for="agentPromptInput">Ask a question</label>
+              <div class="agent-prompt-row">
+                <input
+                  id="agentPromptInput"
+                  aria-label="Ask Company AI Agent"
+                  class="form-control agent-prompt-input"
+                  type="text"
+                  placeholder="Ask about borrowers, returns, or payment patterns"
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn-pill btn-pill-primary agent-submit-btn">
+                  ${iconSvg("arrowRight", 16)}
+                  <span>Ask agent</span>
+                </button>
+              </div>
+              <p>Company scope: ${esc(cmp.name)} · human approval required before any reminder is sent.</p>
+            </form>
+          </section>
+
+          <aside class="dash-panel agent-context-panel" aria-label="Company AI Agent safeguards">
+            <div class="agent-context-heading">
+              <span class="agent-context-mark">${iconSvg("shieldCheck", 19)}</span>
               <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--color-border);">
-                  <span class="eyebrow-pill eyebrow-pill-dark">Tenant Copilot — ${esc(cmp.name)}</span>
-                  <span class="font-mono" style="font-size:11.5px;color:var(--color-on-dark-subtle);">${esc(cmp.aiModel)}</span>
-                  <!-- Focus indicator for eyebrow pill -->
-                  <span class="eyebrow-focus-helper" style="opacity:0;transition:opacity var(--duration-fast) var(--ease-fluid);"></span>
-                </div>
-
-                <div style="display:flex;flex-direction:column;gap:14px;">
-                  ${cmp.agentMessages
-                    .map((m) =>
-                      m.role === "user"
-                        ? `<div style="align-self:flex-end;max-width:85%;background:var(--color-primary);color:var(--color-on-primary);padding:14px 16px;border-radius:16px 16px 4px 16px;font-size:14px;box-shadow:0 1px 2px rgba(32,29,29,0.05);">${esc(m.text)}</div>`
-                        : `<div style="align-self:flex-start;max-width:92%;background:var(--color-surface);border:1px solid var(--color-border);padding:14px 16px;border-radius:16px 16px 16px 4px;box-shadow:0 1px 2px rgba(32,29,29,0.05);">
-                            <div class="font-mono" style="font-size:11px;color:var(--color-primary-glow);margin-bottom:6px;">${esc(m.trace)}</div>
-                            <div style="font-size:14px;color:var(--color-on-dark);line-height:1.6;">${esc(m.text)}</div>
-                           </div>`
-                    )
-                    .join("")}
-                </div>
+                <span class="agent-section-kicker">Governance</span>
+                <h2>Company safeguards</h2>
               </div>
-
-              <form id="agentPromptForm" style="display:flex;gap:12px;margin:20px 0;padding-top:14px;border-top:1px solid var(--color-border);align-items:end;">
-                <input id="agentPromptInput" aria-label="Ask Company AI Agent" class="form-control" style="min-width:0;flex:1;background:var(--color-on-dark-subtle);border:1px solid var(--color-border-subtle);color:var(--color-on-dark);padding:10px 14px;border-radius:10px;placeholder='Ask about borrowers, loans, or draft reminders...' onfocus='this.style.background=var(--color-on-dark);this.style.borderColor=var(--color-primary);this.style.boxShadow=0 0 0 3px rgba(5,150,105,0.14);' onblur='this.style.background=var(--color-on-dark-subtle);this.style.borderColor=var(--color-border-subtle);this.style.boxShadow=null;' />
-                <button type="submit" class="btn-sim-approve" style="min-width:140px;padding:10px 16px;font-size:13px;background:var(--color-primary);color:var(--color-on-primary);border-radius:10px;cursor:pointer;transition:background var(--duration-fast) var(--ease-out-snappy),transform var(--duration-fast) var(--ease-out-snappy),box-shadow var(--duration-fast) var(--ease-fluid);">Run Agent</button>
-              </form>
             </div>
-          </div>
-
-          <div class="dash-panel">
-            <h3 style="font-size:17px;font-weight:800;margin-bottom:10px;">Tenant Guardrails Active</h3>
-            <p style="font-size:13.5px;color:var(--color-ink-secondary);line-height:1.6;margin:0 0 16px;">
-              This AI session has SQL read/draft access strictly inside <strong>${esc(cmp.id)}</strong> and cannot read any other organization's customers or loans.
+            <p class="agent-context-intro">
+              This assistant works inside one company workspace and cannot access another organization's borrowers or loans.
             </p>
-            <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
-              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--color-primary-soft);color:var(--color-primary-ink);transition:background var(--duration-fast) var(--ease-out-snappy);">
-                <span>🔒</span>
-                <span>Company Context Isolation</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--color-warning-soft);color:var(--color-warning-ink);transition:background var(--duration-fast) var(--ease-out-snappy);">
-                <span>⚠️</span>
-                <span>Human Send Gate Required</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;background:var(--color-info-soft);color:var(--color-info-ink);transition:background var(--duration-fast) var(--ease-out-snappy);">
-                <span>🤖</span>
-                <span>AI Engine: ${esc(cmp.aiModel)}</span>
+
+            <div class="agent-tenant-scope">
+              <span class="agent-tenant-icon">${iconSvg("building", 17)}</span>
+              <div>
+                <span>Active company</span>
+                <strong>${esc(cmp.name)}</strong>
+                <small>Tenant ID <code>${esc(cmp.id)}</code></small>
               </div>
             </div>
-          </div>
+
+            <ul class="agent-safeguard-list">
+              <li>
+                <span class="agent-safeguard-icon agent-safeguard-secure">${iconSvg("shieldCheck", 17)}</span>
+                <div>
+                  <strong>Company isolation</strong>
+                  <span>Queries stay within this tenant's records.</span>
+                </div>
+                <span class="agent-safeguard-status">Enforced</span>
+              </li>
+              <li>
+                <span class="agent-safeguard-icon agent-safeguard-review">${iconSvg("users", 17)}</span>
+                <div>
+                  <strong>Human approval</strong>
+                  <span>The agent cannot approve or send reminders.</span>
+                </div>
+                <span class="agent-safeguard-status">Required</span>
+              </li>
+              <li>
+                <span class="agent-safeguard-icon agent-safeguard-model">${iconSvg("layers", 17)}</span>
+                <div>
+                  <strong>Configured model</strong>
+                  <span>${esc(cmp.aiModel)}</span>
+                </div>
+                <span class="agent-safeguard-status">Active</span>
+              </li>
+            </ul>
+
+            <div class="agent-policy-note">
+              ${iconSvg("check", 16)}
+              <span>Every action remains visible in the company audit trail.</span>
+            </div>
+          </aside>
         </div>
       `;
     } else {
@@ -2303,7 +2437,7 @@
   }
 
   function setupDirectionalHover() {
-    const selector = ".btn-pill, .btn-secondary-link, .nav-link-pill, [data-bento-filter]";
+    const selector = ".btn-pill, .btn-secondary-link, [data-bento-filter]";
     document.querySelectorAll(selector).forEach((el) => {
       if (el.dataset.directionalBound === "1") return;
       el.dataset.directionalBound = "1";
@@ -2390,14 +2524,25 @@
     const hamburger = document.getElementById("hamburgerToggle");
     if (hamburger) {
       hamburger.addEventListener("click", () => {
-        state.mobileMenuOpen = !state.mobileMenuOpen;
-        render();
+        setPublicMenuOpen(!state.mobileMenuOpen);
+      });
+    }
+
+    const closeMenu = document.getElementById("closeMenuToggle");
+    if (closeMenu) {
+      closeMenu.addEventListener("click", () => setPublicMenuOpen(false));
+    }
+
+    const menuOverlay = document.getElementById("mobileOverlayMenu");
+    if (menuOverlay) {
+      menuOverlay.addEventListener("click", (event) => {
+        if (event.target === menuOverlay) setPublicMenuOpen(false);
       });
     }
 
     document.querySelectorAll("[data-close-mobile]").forEach((el) => {
       el.addEventListener("click", () => {
-        state.mobileMenuOpen = false;
+        setPublicMenuOpen(false);
       });
     });
 
@@ -2405,7 +2550,7 @@
       el.addEventListener("click", (event) => {
         event.preventDefault();
         const targetId = el.dataset.scrollTarget;
-        state.mobileMenuOpen = false;
+        setPublicMenuOpen(false);
         state.pendingScrollTarget = targetId;
 
         if (window.location.hash && window.location.hash !== "#/") {
@@ -2772,7 +2917,7 @@
         cmp.agentMessages.push({
           role: "agent",
           trace: `Scoped to ${cmp.name} (${cmp.id}) via ${cmp.aiModel}`,
-          text: `Found ${overdue.length} overdue loan(s) and ${cmp.loans.length} total active facilities inside ${cmp.name}. Any drafted return reminders require human operator sign-off in Reminders before WhatsApp dispatch.`
+          text: `${cmp.name} has ${overdue.length} overdue loan returns across ${cmp.loans.length} active facilities. Reminder drafts require human sign-off in Reminders before WhatsApp dispatch.`
         });
         render();
       });
@@ -2794,13 +2939,36 @@
   }
 
   window.addEventListener("hashchange", () => {
+    setPublicMenuOpen(false, false);
     playPageTransition();
     window.scrollTo({ top: 0, behavior: "instant" });
     render();
   });
 
   document.addEventListener("keydown", (event) => {
+    if (state.mobileMenuOpen && event.key === "Tab") {
+      const overlay = document.getElementById("mobileOverlayMenu");
+      const focusable = overlay
+        ? Array.from(overlay.querySelectorAll('a[href], button:not([disabled])'))
+        : [];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+
     if (event.key !== "Escape") return;
+    if (state.mobileMenuOpen) {
+      setPublicMenuOpen(false);
+      return;
+    }
     if (state.modalType) {
       state.modalType = null;
       state.modalReminderId = null;

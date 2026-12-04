@@ -7,7 +7,6 @@ import {
   Globe,
   Key,
   LockKey,
-  Pulse,
   ShieldCheck,
   WarningCircle,
 } from '@phosphor-icons/react'
@@ -15,6 +14,7 @@ import { useState, type FormEvent } from 'react'
 import { ApiError, apiClient, DEFAULT_RENDER_API_URL } from '../lib/api'
 import type { ConnectionSettings, HealthResponse, RootInfoResponse } from '../types/api'
 import { Button } from '../components/ui/Button'
+import { BrandMark } from '../components/BrandMark'
 
 interface LoginPageProps {
   settings: ConnectionSettings
@@ -27,18 +27,21 @@ interface LoginPageProps {
   onContinueWithoutKey: () => void
 }
 
-const FEATURES = [
+const FLOW_STEPS = [
   {
-    title: 'Human-in-the-loop approval',
-    detail: 'Nothing leaves the queue until a reviewer confirms it.',
+    label: 'Invoice',
+    title: 'A due date enters the queue',
+    detail: 'Payment windows and invoice context stay together in one ledger.',
   },
   {
-    title: 'Live invoice ledger',
-    detail: 'PKR totals, due windows, and reminder history in one ledger.',
+    label: 'Review',
+    title: 'A person approves every reminder',
+    detail: 'Operators review the recipient and message before anything is sent.',
   },
   {
-    title: 'Verified WhatsApp telemetry',
-    detail: 'Track sent, failed, and synced delivery receipts honestly.',
+    label: 'Delivery',
+    title: 'WhatsApp receipts close the loop',
+    detail: 'Sent and failed outcomes stay visible in the reminder history.',
   },
 ]
 
@@ -48,6 +51,7 @@ function LoginShowcase({
   bootstrapping,
   error,
 }: Pick<LoginPageProps, 'rootInfo' | 'health' | 'bootstrapping' | 'error'>) {
+  const [activeStep, setActiveStep] = useState(1)
   const healthOk = health?.status === 'healthy' && health.database === 'ok'
   const statusLabel = bootstrapping
     ? 'Connecting to Render API'
@@ -70,6 +74,8 @@ function LoginShowcase({
         ? 'Meta Cloud'
         : 'WhatsApp'
   const modelLabel = health?.llm_model || 'Default LLM'
+
+  const activeFlow = FLOW_STEPS[activeStep]
 
   return (
     <aside className="relative hidden overflow-hidden bg-[#0b1220] text-white lg:flex lg:flex-col lg:justify-between lg:p-10 xl:p-14">
@@ -94,9 +100,7 @@ function LoginShowcase({
 
       <div className="relative z-10">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-primary)] text-white shadow-[0_12px_30px_-10px_rgba(16,185,129,0.7)]">
-            <Pulse size={21} weight="bold" />
-          </div>
+          <BrandMark className="h-10 w-10 rounded-xl" />
           <div className="flex flex-col">
             <span className="text-base font-bold leading-none tracking-tight">PayPulse</span>
             <span className="mt-1 text-[11px] font-medium text-slate-400">
@@ -111,10 +115,8 @@ function LoginShowcase({
             Secure operator access
           </span>
 
-          <h1 className="mt-6 text-[clamp(2.4rem,4vw,3.75rem)] font-extrabold leading-[0.98] tracking-[-0.045em]">
-            Every reminder,
-            <br />
-            <span className="text-emerald-300">approved by a human.</span>
+          <h1 className="mt-6 max-w-[34rem] text-[clamp(2.25rem,3.8vw,3.5rem)] font-extrabold leading-[1.02] tracking-[-0.045em]">
+            Collections that keep people in control.
           </h1>
 
           <p className="mt-5 max-w-[30rem] text-[15px] leading-7 text-slate-300">
@@ -122,65 +124,69 @@ function LoginShowcase({
             connected WhatsApp channel with a full audit trail.
           </p>
 
-          <ul className="mt-9 space-y-4">
-            {FEATURES.map((feature) => (
-              <li key={feature.title} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald-300/20 bg-emerald-300/10 text-emerald-300">
-                  <CheckCircle size={15} weight="fill" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-100">{feature.title}</p>
-                  <p className="mt-0.5 text-xs leading-5 text-slate-400">{feature.detail}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-8 max-w-[34rem] rounded-2xl border border-white/10 bg-white/[0.045] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                Reminder workflow
+              </p>
+              <span className="font-mono text-[10px] text-slate-500">
+                0{activeStep + 1} / 0{FLOW_STEPS.length}
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Preview reminder workflow stages"
+              className="mt-4 grid grid-cols-3 gap-2"
+            >
+              {FLOW_STEPS.map((step, index) => (
+                <button
+                  key={step.label}
+                  type="button"
+                  aria-pressed={activeStep === index}
+                  onClick={() => setActiveStep(index)}
+                  className={[
+                    'flex min-h-11 items-center gap-2 rounded-lg border px-2.5 text-left text-xs font-semibold',
+                    'transition-[background-color,border-color,color,transform] duration-200 ease-out active:scale-[0.98]',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300',
+                    activeStep === index
+                      ? 'border-emerald-300/40 bg-emerald-300/10 text-emerald-100'
+                      : 'border-white/10 bg-slate-950/20 text-slate-400 hover:border-white/20 hover:text-slate-200',
+                  ].join(' ')}
+                >
+                  <span className="font-mono text-[10px] opacity-70">0{index + 1}</span>
+                  {step.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              key={activeStep}
+              aria-live="polite"
+              className="mt-4 flex min-h-[4.25rem] items-start gap-3 border-t border-white/10 pt-4 animate-fade-up"
+            >
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald-300/20 bg-emerald-300/10 text-emerald-300">
+                <CheckCircle size={15} weight="fill" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-slate-100">{activeFlow.title}</p>
+                <p className="mt-1 text-xs leading-5 text-slate-400">{activeFlow.detail}</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="relative z-10 mt-12 max-w-[34rem] space-y-4">
-        <div className="rounded-2xl border border-white/10 bg-white/[0.045] p-5 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8)] backdrop-blur">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-              Deployment pulse
-            </p>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/40 px-2.5 py-1 text-[10px] font-semibold text-slate-300">
-              <span className={['h-1.5 w-1.5 rounded-full', statusDotClass].join(' ')} />
-              {statusLabel}
-            </span>
-          </div>
-
-          <div className="mt-4 grid grid-cols-3 gap-3">
-            <div className="rounded-xl border border-white/8 bg-slate-950/30 p-3">
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
-                Auth
-              </p>
-              <p className="mt-1.5 truncate text-xs font-semibold text-slate-200">
-                {authLabel}
-              </p>
-              <p className="mt-1 font-mono text-[10px] text-slate-500">X-API-Key</p>
-            </div>
-            <div className="rounded-xl border border-white/8 bg-slate-950/30 p-3">
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
-                Channel
-              </p>
-              <p className="mt-1.5 truncate text-xs font-semibold text-slate-200">
-                {channelLabel}
-              </p>
-              <p className="mt-1 font-mono text-[10px] text-slate-500">WhatsApp</p>
-            </div>
-            <div className="rounded-xl border border-white/8 bg-slate-950/30 p-3">
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
-                Engine
-              </p>
-              <p className="mt-1.5 truncate text-xs font-semibold text-slate-200">
-                {modelLabel}
-              </p>
-              <p className="mt-1 font-mono text-[10px] text-slate-500">LLM</p>
-            </div>
-          </div>
+      <div className="relative z-10 mt-10 max-w-[34rem]">
+        <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-4">
+          <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-300">
+            <span className={['h-2 w-2 rounded-full', statusDotClass].join(' ')} />
+            {statusLabel}
+          </span>
+          <span className="truncate text-right font-mono text-[10px] text-slate-500">
+            {authLabel} · {channelLabel} · {modelLabel}
+          </span>
         </div>
-
         <p className="text-[11px] text-slate-500">
           PayPulse · Emerald Ledger Design System · Human approval required for every dispatch.
         </p>
@@ -203,9 +209,20 @@ function LoginForm({
   const [showKey, setShowKey] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+  const [activeField, setActiveField] = useState<'key' | 'url' | null>(null)
 
   const activeError = localError ?? error
   const keyRequired = rootInfo?.api_key_protected !== false
+  const keyReady = !keyRequired || Boolean(apiKey.trim())
+  const accessMessage = submitting
+    ? 'Verifying the endpoint and operator key'
+    : activeField === 'key'
+      ? 'Your key is sent only to the configured API'
+      : activeField === 'url'
+        ? 'Set the API endpoint for this workspace'
+        : keyReady
+          ? 'Connection details are ready to verify'
+          : 'Enter an operator key to continue'
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -245,9 +262,7 @@ function LoginForm({
     <div className="w-full animate-fade-up">
       <h1 className="sr-only lg:hidden">Sign in to the PayPulse Operations Console</h1>
       <div className="mb-8 flex items-center gap-3 lg:hidden">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-primary)] text-white shadow-xs">
-          <Pulse size={21} weight="bold" />
-        </div>
+        <BrandMark className="h-10 w-10 rounded-xl" />
         <div className="flex flex-col">
           <span className="text-base font-bold leading-none tracking-tight text-[var(--color-ink)]">
             PayPulse
@@ -277,7 +292,34 @@ function LoginForm({
           </span>
         </div>
 
-        <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+        <div
+          aria-live="polite"
+          className="mt-5 flex min-h-10 items-center gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/70 px-3.5 py-2.5"
+        >
+          <span
+            className={[
+              'h-2 w-2 shrink-0 rounded-full',
+              submitting
+                ? 'bg-[var(--color-warning)] animate-pulse'
+                : keyReady
+                  ? 'bg-[var(--color-primary)]'
+                  : 'bg-[var(--color-ink-subtle)]',
+            ].join(' ')}
+          />
+          <span className="min-w-0 flex-1 text-[11px] leading-4 text-[var(--color-ink-secondary)]">
+            {accessMessage}
+          </span>
+          {keyReady && !submitting && (
+            <CheckCircle
+              size={16}
+              weight="fill"
+              className="shrink-0 text-[var(--color-primary)]"
+              aria-hidden="true"
+            />
+          )}
+        </div>
+
+        <form className="mt-4 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
               <label
@@ -302,6 +344,8 @@ function LoginForm({
                 id="login-api-key"
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
+                onFocus={() => setActiveField('key')}
+                onBlur={() => setActiveField(null)}
                 onChange={(event) => {
                   setApiKey(event.target.value)
                   if (localError) setLocalError(null)
@@ -317,6 +361,7 @@ function LoginForm({
                 type="button"
                 onClick={() => setShowKey((visible) => !visible)}
                 aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                aria-pressed={showKey}
                 className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-ink)]"
               >
                 {showKey ? <EyeSlash size={16} /> : <Eye size={16} />}
@@ -352,6 +397,8 @@ function LoginForm({
                 id="login-base-url"
                 type="url"
                 value={baseUrl}
+                onFocus={() => setActiveField('url')}
+                onBlur={() => setActiveField(null)}
                 onChange={(event) => setBaseUrl(event.target.value)}
                 placeholder={DEFAULT_RENDER_API_URL}
                 autoComplete="url"
