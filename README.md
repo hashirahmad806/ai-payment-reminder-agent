@@ -1,5 +1,7 @@
 # AI Payment Reminder Agent
 
+> **Live design preview:** [Open the interactive PayPulse prototype](https://hashirahmad806.github.io/ai-payment-reminder-agent/design/). Share this link with your project manager.
+
 An automated payment reminder backend that ingests customer and invoice records from Excel, validates data quality, tracks payment schedules, drafts personalized reminders with an AI agent, enforces approval rules, and delivers notifications via WhatsApp.
 
 > **Current Status:** Excel ingestion/validation (`app/data/`), SQLite/configurable DB ORM models (`app/database/`), customer/payment/reminder/report tools (`app/tools/`), reminder message/approval/mock & live WhatsApp Cloud API delivery (`app/services/`, `app/integrations/whatsapp/`), Groq/OpenAI + WhatsApp configuration (`app/config/`), the streaming LangChain agent CLI (`app/agent/`), the FastAPI web service + Render blueprint (`app/main.py`, `render.yaml`), and 29 automated tests (`tests/`) are implemented and runnable. Only the APScheduler job runner, repository wrappers, and Meta delivery webhook handlers remain scaffolded for upcoming implementation.

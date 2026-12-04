@@ -4,12 +4,12 @@
   "description": "Autonomous loan recovery platform with multi-company isolation, Google stack, and WhatsApp rails",
   "icons": [
     {
-      "src": "/design/paypulse-logo.svg",
+      "src": "./paypulse-logo.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     },
     {
-      "src": "/design/paypulse-logo.svg",
+      "src": "./paypulse-logo.svg",
       "sizes": "512x512",
       "type": "image/svg+xml"
     }
