@@ -15,6 +15,8 @@
     roleTab: "officer",
     solutionIndustry: "microfinance",
     cadenceIndex: 0,
+    integrationSyncPreviewRuns: 0,
+    deliveryDemoStep: 0,
     activeCompanySlug: "indus-microfinance",
     dueQueueTab: "overdue",
     upcomingDays: 7,
@@ -26,6 +28,7 @@
     dispatchedIds: {},
     syncToast: "",
     faqOpen: 0,
+    integrationsPaused: false,
     pendingScrollTarget: ""
   };
 
@@ -102,7 +105,9 @@
       plus: `<line x1="40" y1="128" x2="216" y2="128"/><line x1="128" y1="40" x2="128" y2="216"/>`,
       menu: `<line x1="40" y1="128" x2="216" y2="128"/><line x1="40" y1="64" x2="216" y2="64"/><line x1="40" y1="192" x2="216" y2="192"/>`,
       close: `<line x1="184" y1="72" x2="72" y2="184"/><line x1="72" y1="72" x2="184" y2="184"/>`,
-      layers: `<polygon points="128 32 32 88 128 144 224 88 128 32"/><polyline points="32 136 128 192 224 136"/>`
+      layers: `<polygon points="128 32 32 88 128 144 224 88 128 32"/><polyline points="32 136 128 192 224 136"/>`,
+      pause: `<line x1="96" y1="56" x2="96" y2="200"/><line x1="160" y1="56" x2="160" y2="200"/>`,
+      play: `<polygon points="80 56 200 128 80 200 80 56"/>`
     };
     return `<svg ${props}>${paths[name] || paths.sparkles}</svg>`;
   }
@@ -488,7 +493,7 @@
         <section class="flint-integrated-band" aria-label="Integrated with">
           <div class="container-editorial flint-integrated-inner">
             <span class="flint-integrated-label">Integrated With</span>
-            <div class="flint-integrated-logos osmo-marquee" aria-label="Integrated with Google Gemini, Google Sheets, Google Sign-In, Gmail, Green-API and Meta WhatsApp">
+            <div class="flint-integrated-logos osmo-marquee ${state.integrationsPaused ? "is-paused" : ""}" aria-label="Integrated with Google Gemini, Google Sheets, Google Sign-In, Gmail, Green-API and Meta WhatsApp">
               <div class="osmo-marquee-track">
                 <div class="osmo-marquee-set">
                   <span class="osmo-marquee-item">Google Gemini</span>
@@ -508,6 +513,9 @@
                 </div>
               </div>
             </div>
+            <button type="button" class="marquee-toggle" data-marquee-toggle aria-pressed="${state.integrationsPaused}" aria-label="${state.integrationsPaused ? "Play" : "Pause"} integrations animation" title="${state.integrationsPaused ? "Play" : "Pause"} integrations animation">
+              ${iconSvg(state.integrationsPaused ? "play" : "pause", 16)}
+            </button>
           </div>
         </section>
 
@@ -1339,17 +1347,30 @@
 
   /* -------------------- Page 3: Google & Messaging Integrations -------------------- */
   function renderIntegrationsPage() {
+    const deliveryStages = [
+      { label: "Queued", detail: "Provider accepted the request. Delivery is not confirmed yet." },
+      { label: "Sent", detail: "The provider reports that the message left its system." },
+      { label: "Delivered", detail: "A delivery receipt confirms the message reached the device." },
+      { label: "Read", detail: "A read receipt is available when the channel provides one." }
+    ];
+    const deliveryStage = deliveryStages[state.deliveryDemoStep];
+
     return `
       ${renderPublicNav("#/integrations")}
 
       <main>
-        <section class="subpage-header">
+        <section class="subpage-header integrations-page-header">
           <div class="container-editorial">
-            <span class="eyebrow-pill">Google + Messaging Ecosystem</span>
-            <h1 class="hero-title" style="max-width:21ch;">Connected to Google Workspace & verified WhatsApp infrastructure.</h1>
+            <span class="eyebrow-pill">Integrations built around your workflow</span>
+            <h1 class="hero-title" style="max-width:18ch;">Your loan data, AI, and messaging in one clear loop.</h1>
             <p class="hero-lead">
-              Each lending company plugs in its preferred Google workflow (Gemini LLM, Google Sheets loan books, Google Sign-In, Gmail notices) alongside live Green-API or Meta WhatsApp delivery.
+              See how Google Workspace, AI drafting, WhatsApp providers, and delivery receipts fit together. Choose your systems per company and keep an operator in control of every message.
             </p>
+            <div class="integration-trust-row" aria-label="Integration principles">
+              <span>${iconSvg("table", 16)} Company-scoped data</span>
+              <span>${iconSvg("shieldCheck", 16)} Human-approved dispatch</span>
+              <span>${iconSvg("refresh", 16)} Delivery state visibility</span>
+            </div>
           </div>
         </section>
 
@@ -1361,10 +1382,10 @@
                 <div class="bezel-inner" style="padding:28px;">
                   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
                     <h2 style="font-size:22px;font-weight:800;">Google Sheets Two-Way Loan Sync</h2>
-                    <span class="status-pill status-info">Stage 3 Integration</span>
+                    <span class="status-pill status-info">Interactive preview</span>
                   </div>
                   <p style="font-size:14.5px;color:var(--color-ink-secondary);margin:0 0 18px;">
-                    Operations teams can maintain existing Google Sheets while PayPulse pulls new borrowers & loan due dates and writes settled return timestamps right back.
+                    In a connected deployment, the mapped fields can sync borrower and loan data into PayPulse and return settlement or delivery updates to the sheet. This table is an illustrative mapping preview.
                   </p>
 
                   <div class="data-table-wrap">
@@ -1405,6 +1426,18 @@
                       </tbody>
                     </table>
                   </div>
+                  <div class="integration-sync-preview">
+                    <div>
+                      <span class="integration-live-indicator" aria-hidden="true"></span>
+                      <div>
+                        <strong data-sync-preview-status aria-live="polite">Ready to preview</strong>
+                        <span data-sync-preview-detail>Demo only · no external spreadsheet is connected</span>
+                      </div>
+                    </div>
+                    <button type="button" class="btn-secondary-link" data-run-sync-preview>
+                      <span>${iconSvg("refresh", 15)} Run sync preview</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1414,7 +1447,7 @@
                   <div class="bezel-inner" style="padding:24px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                       <strong style="font-size:17px;">Google Gemini Reasoning Engine</strong>
-                      <span class="status-pill status-info">Selectable Provider</span>
+                      <span class="status-pill status-info">Provider options</span>
                     </div>
                     <p style="margin:0;font-size:14px;color:var(--color-ink-secondary);">
                       Pair Google Gemini 2.5 Pro/Flash alongside existing Groq (openai/gpt-oss-120b) and OpenAI engines for nuanced bilingual payment follow-ups and portfolio Q&A.
@@ -1426,7 +1459,7 @@
                   <div class="bezel-inner" style="padding:24px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                       <strong style="font-size:17px;">Google OAuth 2.0 + Gmail Fallback</strong>
-                      <span class="status-pill status-info">Per-Company Config</span>
+                      <span class="status-pill status-info">Company-configured</span>
                     </div>
                     <p style="margin:0;font-size:14px;color:var(--color-ink-secondary);">
                       Company admins sign in securely with Google Workspace credentials and trigger formal Gmail settlement receipts whenever WhatsApp delivery fails or formal notices are required.
@@ -1437,12 +1470,22 @@
                 <div class="bezel-dark-outer">
                   <div class="bezel-dark-inner" style="padding:24px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                      <strong style="font-size:17px;color:var(--color-on-dark);">Green-API + Meta WhatsApp Rails</strong>
-                      <span class="status-pill status-emerald">Live Verified</span>
+                    <strong style="font-size:17px;color:var(--color-on-dark);">WhatsApp delivery providers</strong>
+                    <span class="status-pill status-neutral">Delivery preview</span>
                     </div>
                     <p style="margin:0;font-size:14px;color:var(--color-on-dark-muted);">
-                      Production-proven WhatsApp dispatch via QR-linked Green-API instances or approved Meta templates, backed by /webhooks/green-api, /webhooks/whatsapp, and on-demand delivery sync.
+                      Connect a QR-linked Green-API instance or an approved Meta Cloud API sender. Webhook receipts and manual sync keep queued, sent, delivered, and read states distinct.
                     </p>
+                  <div class="delivery-demo" aria-label="Interactive delivery status preview">
+                    <div class="delivery-demo-steps" role="group" aria-label="Choose a simulated delivery state">
+                      ${deliveryStages.map((item, index) => `
+                        <button type="button" class="delivery-demo-step ${index <= state.deliveryDemoStep ? "is-complete" : ""} ${index === state.deliveryDemoStep ? "is-current" : ""}" data-delivery-step="${index}" data-delivery-label="${item.label}" data-delivery-detail="${item.detail}" aria-pressed="${index === state.deliveryDemoStep}">
+                          <span class="font-mono">0${index + 1}</span>${item.label}
+                        </button>
+                      `).join("")}
+                    </div>
+                    <p class="delivery-demo-response" data-delivery-response aria-live="polite"><strong>${deliveryStage.label}</strong> · ${deliveryStage.detail} <span>Simulated preview</span></p>
+                  </div>
                   </div>
                 </div>
               </div>
@@ -1459,29 +1502,42 @@
   function renderSolutionsPage() {
     const industry = DATA.solutionsIndustries[state.solutionIndustry];
     const cadence = DATA.cadenceSteps[state.cadenceIndex];
+    const customerExamples = {
+      microfinance: { borrower: "Tariq sb", organization: "Indus Microfinance", reference: "LN-IMF-2041", record: "Loan LN-IMF-2041", amount: "PKR 68,500", scheduleItem: "Installment #3" },
+      sme: { borrower: "Amina", organization: "Crescent SME Finance", reference: "LN-SME-3021", record: "Loan LN-SME-3021", amount: "PKR 240,000", scheduleItem: "Installment #2" },
+      installment: { borrower: "Hamza", organization: "Metro Installments", reference: "LN-BNPL-1182", record: "Loan LN-BNPL-1182", amount: "PKR 24,500", scheduleItem: "Installment #4" },
+      trade: { borrower: "Northline team", organization: "Crescent Trade Credit", reference: "AR-TRD-552", record: "Invoice AR-TRD-552", amount: "PKR 240,000", scheduleItem: "Invoice #2" }
+    }[state.solutionIndustry];
+    const cadenceMessage = cadence.sampleText
+      .replaceAll("Tariq sb", customerExamples.borrower)
+      .replaceAll("Indus Microfinance", customerExamples.organization)
+      .replaceAll("Loan LN-IMF-2041", customerExamples.record)
+      .replaceAll("LN-IMF-2041", customerExamples.reference)
+      .replaceAll("PKR 68,500", customerExamples.amount)
+      .replace("Installment #3", customerExamples.scheduleItem);
 
     return `
       ${renderPublicNav("#/solutions")}
 
       <main>
-        <section class="subpage-header">
+        <section class="subpage-header customers-page-header">
           <div class="container-editorial">
-            <span class="eyebrow-pill">Solutions by Lending Vertical</span>
-            <h1 class="hero-title" style="max-width:21ch;">Tailored return workflows for every company whose customers hold loans.</h1>
+            <span class="eyebrow-pill">Customers · lending teams</span>
+            <h1 class="hero-title" style="max-width:19ch;">A recovery workflow shaped around the way you lend.</h1>
             <p class="hero-lead">
-              Select your lending vertical below to see how organizations structure borrower ledgers, return cadences, and human approval rules inside PayPulse.
+              Explore practical examples for microfinance, SME finance, installment retail, and trade credit. Switch a customer profile to see how borrower data, follow-up timing, and team approvals can fit together.
             </p>
+            <p class="solutions-demo-note">Interactive examples use sample data. Connectors and portfolio figures shown here are demonstrations, not live customer accounts.</p>
           </div>
         </section>
 
         <section class="section-breath">
           <div class="container-editorial">
-            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:28px;" data-reveal>
+            <div class="solutions-industry-picker" role="group" aria-label="Choose a customer lending profile" data-reveal>
               ${Object.entries(DATA.solutionsIndustries)
                 .map(
                   ([key, val]) => `
-                <button type="button" class="btn-secondary-link"
-                  style="${state.solutionIndustry === key ? "background:var(--color-ink);color:var(--color-on-dark);border-color:var(--color-ink);" : ""}"
+                <button type="button" class="solutions-industry-tab ${state.solutionIndustry === key ? "is-active" : ""}"
                   aria-pressed="${state.solutionIndustry === key ? "true" : "false"}"
                   data-solution-tab="${key}">
                   ${esc(val.title)}
@@ -1490,29 +1546,37 @@
                 .join("")}
             </div>
 
-            <div class="bezel-outer" style="margin-bottom:56px;" data-reveal>
-              <div class="bezel-inner" style="padding:32px;">
-                <h2 style="font-size:26px;font-weight:800;margin-bottom:8px;">${esc(industry.title)}</h2>
-                <p style="font-size:16px;color:var(--color-ink-secondary);margin:0 0 26px;">${esc(industry.tagline)}</p>
+            <div class="bezel-outer solutions-industry-panel" data-reveal>
+              <div class="bezel-inner">
+                <div class="solutions-panel-heading">
+                  <div>
+                    <span class="solutions-panel-kicker">Selected lending profile</span>
+                    <h2>${esc(industry.title)}</h2>
+                    <p>${esc(industry.tagline)}</p>
+                  </div>
+                  <span class="status-pill status-info">Sample workflow</span>
+                </div>
 
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px;margin-bottom:26px;">
+                <div class="solutions-kpi-grid" aria-label="Illustrative operating profile">
                   ${industry.kpis
                     .map(
                       (k) => `
-                    <div style="background:var(--color-canvas);border:1px solid var(--color-border);border-radius:14px;padding:16px;">
-                      <div style="font-size:12px;color:var(--color-ink-muted);">${esc(k.label)}</div>
-                      <div class="font-mono" style="font-size:18px;font-weight:700;color:var(--color-primary-ink);margin-top:6px;">${esc(k.val)}</div>
+                    <div class="solutions-kpi">
+                      <div>${esc(k.label)}</div>
+                      <strong class="font-mono">${esc(k.val)}</strong>
                     </div>`
                     )
                     .join("")}
                 </div>
 
-                <div style="display:flex;flex-direction:column;gap:12px;">
+                <p class="solutions-sample-caption">Example configuration · adapt cadence, channels, and approval rules to your policies.</p>
+
+                <div class="solutions-workflow-list" aria-label="Example team workflow">
                   ${industry.workflow
                     .map(
-                      (w) => `
-                    <div style="display:flex;align-items:flex-start;gap:10px;font-size:15px;color:var(--color-ink-secondary);">
-                      <span style="color:var(--color-primary);margin-top:2px;flex-shrink:0;">${iconSvg("check", 17)}</span>
+                      (w, idx) => `
+                    <div class="solutions-workflow-item">
+                      <span class="solutions-workflow-index">0${idx + 1}</span>
                       <span>${esc(w)}</span>
                     </div>`
                     )
@@ -1522,34 +1586,36 @@
             </div>
 
             <!-- Interactive Reminder Cadence Timeline Simulator -->
-            <div class="bezel-dark-outer" data-reveal>
-              <div class="bezel-dark-inner" style="padding:32px;">
-                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px;">
+            <div class="bezel-dark-outer solutions-cadence-panel" data-reveal>
+              <div class="bezel-dark-inner">
+                <div class="solutions-cadence-heading">
                   <div>
-                    <span class="eyebrow-pill eyebrow-pill-dark">Return Cadence Simulator</span>
-                    <h2 style="font-size:24px;color:var(--color-on-dark);margin-top:10px;">Inspect tone evolution across loan return milestones</h2>
+                    <span class="eyebrow-pill eyebrow-pill-dark">Interactive example</span>
+                    <h2>See how a reminder changes with the due date.</h2>
+                    <p>Choose a milestone to preview a respectful message and the team action it can prompt.</p>
                   </div>
+                  <span class="solutions-cadence-safety">Human approval stays required</span>
                 </div>
 
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px;margin-bottom:20px;">
+                <div class="solutions-cadence-tabs" role="group" aria-label="Choose a reminder milestone">
                   ${DATA.cadenceSteps
                     .map(
                       (c, idx) => `
-                    <button type="button" class="sim-tab-btn ${state.cadenceIndex === idx ? "active" : ""}" style="text-align:left;padding:12px 14px;" data-cadence-idx="${idx}">
-                      <div class="font-mono" style="font-size:11px;opacity:0.85;">${esc(c.offset)}</div>
-                      <div style="font-size:13.5px;font-weight:700;margin-top:3px;">${esc(c.title)}</div>
+                    <button type="button" class="solutions-cadence-tab ${state.cadenceIndex === idx ? "is-active" : ""}" aria-pressed="${state.cadenceIndex === idx}" data-cadence-idx="${idx}">
+                      <span class="font-mono">${esc(c.offset)}</span>
+                      <strong>${esc(c.title)}</strong>
                     </button>`
                     )
                     .join("")}
                 </div>
 
-                <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:22px;">
+                <div class="solutions-message-preview" aria-live="polite" aria-atomic="true">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
                     <strong style="font-size:16px;color:var(--color-on-dark);">${esc(cadence.offset)} — ${esc(cadence.title)}</strong>
                     <span class="status-pill ${cadence.badgeClass}">${esc(cadence.status)}</span>
                   </div>
                   <p style="margin:0;font-size:14.5px;line-height:1.65;color:var(--color-on-dark-secondary);font-style:italic;">
-                    "${esc(cadence.sampleText)}"
+                    "${esc(cadenceMessage)}"
                   </p>
                 </div>
               </div>
@@ -1567,26 +1633,36 @@
     return `
       ${renderPublicNav("#/login")}
 
-      <main class="container-editorial">
-        <div class="auth-split-shell">
-          <div>
-            <span class="eyebrow-pill">Company Workspace Access</span>
-            <h1 class="hero-title" style="font-size:clamp(2rem,3.4vw,3rem);">
+      <main class="auth-page">
+        <div class="container-editorial auth-split-shell ${isOnboarding ? "auth-onboarding" : "auth-login"}">
+          <div class="auth-intro">
+            <span class="eyebrow-pill">${isOnboarding ? "Workspace setup" : "Company workspace"}</span>
+            <h1 class="hero-title">
               ${isOnboarding ? "Register your company loan dashboard." : "Sign in to your company recovery workspace."}
             </h1>
             <p class="hero-lead">
-              Each organization receives an isolated portal for its borrowers, active loans, return schedules, Google Sheets sync, and dedicated WhatsApp dispatch channel.
+              Keep borrower records, return schedules, reminders, and delivery history together in a workspace built for your lending team.
             </p>
 
-            <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">
-              <div style="font-size:13px;font-weight:700;color:var(--color-ink);">Quick Jump into Live Sample Company Dashboards:</div>
-              <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <div class="auth-benefit-list" aria-label="Workspace features">
+              <div>${iconSvg("building", 17)} <span><strong>Separate company data</strong><small>Borrowers and settings stay within their workspace.</small></span></div>
+              <div>${iconSvg("shieldCheck", 17)} <span><strong>Approval before dispatch</strong><small>Your team reviews the recipient, amount, and message.</small></span></div>
+              <div>${iconSvg("chatCircle", 17)} <span><strong>Clear delivery history</strong><small>Track provider states and confirmed receipts.</small></span></div>
+            </div>
+
+            <div class="auth-sample-workspaces">
+              <div class="auth-sample-heading">
+                <strong>Explore a sample workspace</strong>
+                <span>Demo data · no credentials needed</span>
+              </div>
+              <div class="auth-sample-list">
                 ${Object.values(DATA.companies)
                   .map(
                     (c) => `
-                  <button type="button" class="btn-secondary-link" data-open-company="${c.slug}">
-                    <span>${esc(c.name)} (${esc(c.currency)})</span>
-                    <span>${iconSvg("arrowRight", 14)}</span>
+                  <button type="button" class="auth-sample-button" data-open-company="${c.slug}">
+                    <span class="auth-sample-mark">${iconSvg("building", 16)}</span>
+                    <span><strong>${esc(c.name)}</strong><small>${esc(c.sector)} · ${esc(c.currency)}</small></span>
+                    ${iconSvg("arrowRight", 15)}
                   </button>`
                   )
                   .join("")}
@@ -1594,23 +1670,35 @@
             </div>
           </div>
 
-          <div class="bezel-outer">
-            <div class="bezel-inner" style="padding:30px;">
-              <div style="display:flex;gap:8px;margin-bottom:22px;padding-bottom:14px;border-bottom:1px solid var(--color-border);">
-                <a href="#/login" class="status-pill ${!isOnboarding ? "status-emerald" : "status-neutral"}" style="padding:7px 14px;font-size:13px;">Sign In</a>
-                <a href="#/onboarding" class="status-pill ${isOnboarding ? "status-emerald" : "status-neutral"}" style="padding:7px 14px;font-size:13px;">Create Company Workspace</a>
+          <section class="bezel-outer auth-card" aria-label="${isOnboarding ? "Create a company workspace" : "Sign in to a company workspace"}">
+            <div class="bezel-inner">
+              <div class="auth-card-heading">
+                <div>
+                  <span class="auth-card-kicker">PAYPULSE WORKSPACE</span>
+                  <h2>${isOnboarding ? "Create your workspace" : "Welcome back"}</h2>
+                  <p>${isOnboarding ? "Set up a sample company profile to explore the workspace." : "Choose a company workspace to continue."}</p>
+                </div>
+                <span class="auth-card-mark">${brandMarkSvg(38)}</span>
               </div>
+
+              <nav class="auth-mode-switch" aria-label="Account action">
+                <a href="#/login" class="${!isOnboarding ? "is-active" : ""}" ${!isOnboarding ? 'aria-current="page"' : ""}>Sign in</a>
+                <a href="#/onboarding" class="${isOnboarding ? "is-active" : ""}" ${isOnboarding ? 'aria-current="page"' : ""}>Create workspace</a>
+              </nav>
 
               ${
                 !isOnboarding
                   ? `
-                <button type="button" class="btn-secondary-link" style="width:100%;justify-content:center;margin-bottom:18px;font-weight:700;" data-open-company="indus-microfinance">
-                  <span>Continue with Google Workspace OAuth 2.0</span>
+                <button type="button" class="auth-demo-continue" data-open-company="indus-microfinance">
+                  <span class="auth-demo-mark" aria-hidden="true">${iconSvg("building", 16)}</span>
+                  <span>Continue to sample workspace</span>
+                  ${iconSvg("arrowRight", 15)}
                 </button>
+                <p class="auth-demo-disclaimer">Interactive prototype · this does not sign in with Google or send credentials.</p>
                 <form id="loginMockForm">
                   <div class="form-field">
                     <label for="loginEmail">Work Email</label>
-                    <input id="loginEmail" class="form-control" type="email" value="ayesha@indusmicrofinance.pk" required />
+                    <input id="loginEmail" class="form-control" type="email" placeholder="you@company.com" autocomplete="email" required />
                   </div>
                   <div class="form-field">
                     <label for="loginCompany">Target Company Workspace</label>
@@ -1620,8 +1708,8 @@
                         .join("")}
                     </select>
                   </div>
-                  <button type="submit" class="btn-pill btn-pill-primary" style="width:100%;justify-content:space-between;margin-top:8px;">
-                    <span>Sign In & Open Company Dashboard</span>
+                  <button type="submit" class="btn-pill btn-pill-primary auth-submit">
+                    <span>Continue to company workspace</span>
                     <span class="btn-icon-nest">${iconSvg("arrowUpRight", 15)}</span>
                   </button>
                 </form>`
@@ -1660,14 +1748,14 @@
                       <option value="OpenAI gpt-4o-mini">OpenAI gpt-4o-mini</option>
                     </select>
                   </div>
-                  <button type="submit" class="btn-pill btn-pill-primary" style="width:100%;justify-content:space-between;margin-top:8px;">
-                    <span>Provision Isolated Company Dashboard</span>
+                  <button type="submit" class="btn-pill btn-pill-primary auth-submit">
+                    <span>Create sample company workspace</span>
                     <span class="btn-icon-nest">${iconSvg("arrowUpRight", 15)}</span>
                   </button>
                 </form>`
               }
             </div>
-          </div>
+          </section>
         </div>
       </main>
     `;
@@ -1700,6 +1788,14 @@
 
     if (viewKey === "overview") {
       bodyHtml = `
+        <div class="dash-page-intro">
+          <div>
+            <span class="dash-page-kicker">Portfolio overview · sample data</span>
+            <h2>Recovery at a glance</h2>
+            <p>Review expected returns, overdue exposure, and the next actions for ${esc(cmp.name)}.</p>
+          </div>
+          <a href="#/app/due-queue" class="btn-secondary-link">Open return queue ${iconSvg("arrowRight", 15)}</a>
+        </div>
         <div class="kpi-grid-4">
           <div class="kpi-block">
             <div style="font-size:12px;color:var(--color-ink-muted);font-weight:600;">Total Principal Disbursed</div>
@@ -2233,7 +2329,7 @@
 
         <aside id="dashSidebar" class="dash-sidebar ${state.dashSidebarOpen ? "open" : ""}">
           <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+            <div class="dash-brand-row">
               <a href="#/" class="brand-lockup">
                 <span class="brand-mark">${iconSvg("sparkles", 17)}</span>
                 <span>PayPulse</span>
@@ -2242,7 +2338,7 @@
             </div>
 
             <div class="dash-company-card">
-              <label for="companySwitcher" style="display:block;font-size:10.5px;font-family:var(--font-mono);text-transform:uppercase;color:var(--color-ink-muted);margin-bottom:6px;">Active Company Tenant</label>
+              <label for="companySwitcher" class="dash-company-label">Company workspace</label>
               <select id="companySwitcher" class="form-control" style="min-height:36px;padding:6px 10px;font-size:13px;font-weight:700;">
                 ${Object.values(DATA.companies)
                   .map(
@@ -2269,10 +2365,13 @@
             </nav>
           </div>
 
-          <div style="padding-top:16px;border-top:1px solid var(--color-border);">
-            <div style="font-size:12.5px;font-weight:700;">${esc(cmp.adminName)}</div>
-            <div style="font-size:11.5px;color:var(--color-ink-muted);margin-bottom:10px;">${esc(cmp.adminRole)} · Google Verified</div>
-            <a href="#/onboarding" class="btn-secondary-link" style="width:100%;justify-content:center;min-height:36px;font-size:12.5px;">+ New Company</a>
+          <div class="dash-sidebar-account">
+            <div class="dash-account-avatar" aria-hidden="true">${esc(cmp.adminName.split(" ").map((part) => part[0]).slice(0, 2).join(""))}</div>
+            <div class="dash-account-copy">
+              <strong>${esc(cmp.adminName)}</strong>
+              <span>${esc(cmp.adminRole)} · Sample account</span>
+            </div>
+            <a href="#/onboarding" class="dash-add-company" aria-label="Create another company workspace" title="Create another company workspace">${iconSvg("plus", 16)}</a>
           </div>
         </aside>
 
@@ -2283,15 +2382,16 @@
                 ${iconSvg("menu", 19)}
               </button>
               <div class="dash-topbar-copy">
-                <h1 style="font-size:18px;font-weight:800;">${esc(cmp.name)}</h1>
-                <div class="dash-topbar-sub">Isolated Dashboard · ${esc(cmp.whatsappProvider)} · ${esc(cmp.aiModel)}</div>
+                <span class="dash-topbar-label">COMPANY WORKSPACE · DEMO</span>
+                <h1>${esc(cmp.name)}</h1>
+                <div class="dash-topbar-sub">${esc(cmp.sector)} · ${esc(cmp.whatsappProvider)} · ${esc(cmp.aiModel)}</div>
               </div>
             </div>
 
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span class="status-pill status-emerald">
-                <span class="pulse-dot"></span>
-                <span>WhatsApp Connected</span>
+            <div class="dash-topbar-status">
+              <span class="status-pill status-info">Sample data</span>
+              <span class="dash-provider-status ${cmp.whatsappConnected ? "is-configured" : "is-unconfigured"}">
+                <span aria-hidden="true"></span>${cmp.whatsappConnected ? "Provider configured in demo" : "Provider not connected"}
               </span>
             </div>
           </header>
@@ -2521,6 +2621,56 @@
   }
 
   function bindEvents() {
+    const syncPreviewButton = document.querySelector("[data-run-sync-preview]");
+    if (syncPreviewButton) {
+      syncPreviewButton.addEventListener("click", () => {
+        state.integrationSyncPreviewRuns += 1;
+        const time = new Intl.DateTimeFormat(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit"
+        }).format(new Date());
+        const status = document.querySelector("[data-sync-preview-status]");
+        const detail = document.querySelector("[data-sync-preview-detail]");
+        if (status) status.textContent = `Preview completed · ${time}`;
+        if (detail) {
+          detail.textContent = `${state.integrationSyncPreviewRuns} demo run${state.integrationSyncPreviewRuns === 1 ? "" : "s"} · 5 sample rows checked · 1 return update prepared`;
+        }
+        syncPreviewButton.innerHTML = `<span>${iconSvg("refresh", 15)} Run preview again</span>`;
+      });
+    }
+
+    document.querySelectorAll("[data-delivery-step]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.deliveryDemoStep = Number(button.dataset.deliveryStep);
+        document.querySelectorAll("[data-delivery-step]").forEach((step) => {
+          const index = Number(step.dataset.deliveryStep);
+          step.classList.toggle("is-complete", index <= state.deliveryDemoStep);
+          step.classList.toggle("is-current", index === state.deliveryDemoStep);
+          step.setAttribute("aria-pressed", String(index === state.deliveryDemoStep));
+        });
+        const response = document.querySelector("[data-delivery-response]");
+        if (response) {
+          response.innerHTML = `<strong>${esc(button.dataset.deliveryLabel)}</strong> · ${esc(button.dataset.deliveryDetail)} <span>Simulated preview</span>`;
+        }
+      });
+    });
+
+    const marqueeToggle = document.querySelector("[data-marquee-toggle]");
+    if (marqueeToggle) {
+      marqueeToggle.addEventListener("click", () => {
+        const marquee = document.querySelector(".osmo-marquee");
+        if (!marquee) return;
+        state.integrationsPaused = !state.integrationsPaused;
+        marquee.classList.toggle("is-paused", state.integrationsPaused);
+        marqueeToggle.setAttribute("aria-pressed", String(state.integrationsPaused));
+        const action = state.integrationsPaused ? "Play" : "Pause";
+        marqueeToggle.setAttribute("aria-label", `${action} integrations animation`);
+        marqueeToggle.setAttribute("title", `${action} integrations animation`);
+        marqueeToggle.innerHTML = iconSvg(state.integrationsPaused ? "play" : "pause", 16);
+      });
+    }
+
     const hamburger = document.getElementById("hamburgerToggle");
     if (hamburger) {
       hamburger.addEventListener("click", () => {
