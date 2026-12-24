@@ -9,9 +9,23 @@ from sqlalchemy.orm import Session
 
 from app.agent.agent import build_payment_reminder_agent
 from app.agent.executor import _format_cli_error, _is_parse_failure, _is_rate_limit
-from app.config.settings import get_google_oauth_client_id, get_llm_settings
+from app.config.settings import WhatsAppSettings, get_google_oauth_client_id, get_llm_settings
+from app.identity.access import (
+    NO_WHATSAPP,
+    cancel_link,
+    check_link,
+    create_link,
+    describe_link,
+    is_platform_owner,
+    list_links,
+    use_link,
+    uses_platform_whatsapp,
+)
+from app.identity.attempts import SignInAttempts
 from app.identity.schemas import (
     AcceptInvitationRequest,
+    ActivationCheckRequest,
+    ActivationLinkCreateRequest,
     CustomerCreateRequest,
     GoogleAuthRequest,
     InvitationCreateRequest,
@@ -31,6 +45,7 @@ from app.identity.service import (
     list_workspaces_for_user,
     login_or_register_google,
     login_user,
+    normalize_email,
     register_user,
     revoke_session,
     user_to_dict,
@@ -137,12 +152,47 @@ def _reply_references(
 
 def build_workspace_router(
     *,
-    require_api_key_dep: Callable,
+    has_server_key: Callable[..., bool],
     session_factory: Callable[[], Session],
     whatsapp_client: Any = None,
 ) -> APIRouter:
     """Create router for auth + workspace endpoints."""
-    router = APIRouter(dependencies=[Depends(require_api_key_dep)])
+    router = APIRouter()
+    attempts = SignInAttempts()
+
+    def require_platform_owner(user=Depends(get_current_user)):
+        if not is_platform_owner(user):
+            raise HTTPException(status_code=403, detail="Only the website owner can do this.")
+        return user
+
+    def require_own_whatsapp(db: Session, company_id: str) -> None:
+        if not uses_platform_whatsapp(db, company_id):
+            raise HTTPException(status_code=409, detail=NO_WHATSAPP)
+
+    @router.get("/platform/activation-links", tags=["Website owner"])
+    def platform_links(_owner=Depends(require_platform_owner), db: Session = Depends(get_db)) -> dict[str, Any]:
+        return {"links": list_links(db)}
+
+    @router.post("/platform/activation-links", tags=["Website owner"])
+    def platform_create_link(
+        payload: ActivationLinkCreateRequest,
+        owner=Depends(require_platform_owner),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        return create_link(db, owner=owner, email=str(payload.email), company_name=payload.company_name)
+
+    @router.post("/platform/activation-links/{link_id}/cancel", tags=["Website owner"])
+    def platform_cancel_link(
+        link_id: str,
+        _owner=Depends(require_platform_owner),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        return {"link": cancel_link(db, link_id)}
+
+    # A POST keeps the code out of addresses, browser history and server logs.
+    @router.post("/auth/activation", tags=["Auth"])
+    def auth_activation(payload: ActivationCheckRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+        return describe_link(db, payload.code)
 
     @router.get("/auth/providers", tags=["Auth"])
     def auth_providers() -> dict[str, Any]:
@@ -153,13 +203,20 @@ def build_workspace_router(
         }
 
     @router.post("/auth/register", tags=["Auth"])
-    def auth_register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    def auth_register(
+        payload: RegisterRequest,
+        server_key_given: bool = Depends(has_server_key),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
         token, user, workspaces = register_user(
             db,
             email=payload.email,
             password=payload.password,
             full_name=payload.full_name,
             company_name=payload.company_name,
+            activation_code=payload.activation_code,
+            invite_token=payload.invite_token,
+            has_server_key=server_key_given,
             lending_type=payload.lending_type,
             currency=payload.currency,
             whatsapp_provider=payload.whatsapp_provider,
@@ -169,7 +226,10 @@ def build_workspace_router(
 
     @router.post("/auth/login", tags=["Auth"])
     def auth_login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
-        token, user, workspaces = login_user(db, email=payload.email, password=payload.password)
+        email = normalize_email(payload.email)
+        attempts.start(email)
+        token, user, workspaces = login_user(db, email=email, password=payload.password)
+        attempts.succeeded(email)
         return {"token": token, "user": user_to_dict(user), "workspaces": workspaces}
 
     @router.post("/auth/google", tags=["Auth"])
@@ -212,6 +272,9 @@ def build_workspace_router(
         user=Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> dict[str, Any]:
+        link = None
+        if not is_platform_owner(user):
+            link = check_link(db, payload.activation_code, user.email)
         company = create_company_with_owner(
             db,
             owner=user,
@@ -219,6 +282,8 @@ def build_workspace_router(
             lending_type=payload.lending_type,
             currency=payload.currency,
         )
+        if link is not None:
+            use_link(db, link, company)
         write_audit(db, company_id=company.id, actor_user_id=user.id, action="workspace.created", target=company.id, metadata={"name": company.name})
         db.commit()
         return {"workspace": company_to_summary(company, "owner")}
@@ -408,6 +473,8 @@ def build_workspace_router(
         reminder_id = payload.get("reminder_id")
         # Only an explicit false sends for real; null or malformed values stay a dry run.
         dry_run = payload.get("dry_run") is not False
+        if not dry_run:
+            require_own_whatsapp(db, ctx.company.id)
         # verify reminder belongs to company when specified
         if reminder_id is not None:
             from app.database.models import Reminder
@@ -443,8 +510,10 @@ def build_workspace_router(
     def workspace_sync_delivery(
         minutes: int = Query(default=1440, ge=1, le=43200),
         ctx: WorkspaceContext = Depends(get_workspace_context),
+        db: Session = Depends(get_db),
     ) -> dict[str, Any]:
         require_write(ctx)
+        require_own_whatsapp(db, ctx.company.id)
         try:
             counts = sync_green_api_delivery_statuses(minutes=minutes, session_factory=session_factory, company_id=ctx.company.id)
         except ValueError as exc:
@@ -458,7 +527,10 @@ def build_workspace_router(
     @router.get("/workspaces/{company_id}/surveys", tags=["Surveys"])
     def workspace_surveys(ctx: WorkspaceContext = Depends(get_workspace_context), db: Session = Depends(get_db)) -> dict[str, Any]:
         require_read(ctx)
-        return {"surveys": list_surveys(db, ctx.company.id), "readiness": survey_readiness(whatsapp_client)}
+        readiness = survey_readiness(whatsapp_client)
+        if not uses_platform_whatsapp(db, ctx.company.id):
+            readiness = {**readiness, "ready": False, "problems": [NO_WHATSAPP]}
+        return {"surveys": list_surveys(db, ctx.company.id), "readiness": readiness}
 
     @router.post("/workspaces/{company_id}/surveys/drafts", tags=["Surveys"])
     def workspace_survey_drafts(ctx: WorkspaceContext = Depends(get_workspace_context), db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -502,6 +574,8 @@ def build_workspace_router(
         require_write(ctx)
         # Only an explicit false sends for real.
         dry_run = payload.get("dry_run") is not False
+        if not dry_run:
+            require_own_whatsapp(db, ctx.company.id)
         try:
             result = send_survey(db, ctx.company.id, survey_id, dry_run=dry_run, client=whatsapp_client)
         except SurveyError as exc:
@@ -531,6 +605,8 @@ def build_workspace_router(
         items = get_integration_status(db, ctx.company.id)
         for item in items:
             item["can_configure"] = ctx.role in {"owner", "admin"}
+            if item["key"] == "whatsapp" and not uses_platform_whatsapp(db, ctx.company.id):
+                item.update(state="not_configured", detail=NO_WHATSAPP)
         return {"integrations": items}
 
     @router.patch("/workspaces/{company_id}/integrations/{key}", tags=["Workspace Data"])
@@ -543,11 +619,18 @@ def build_workspace_router(
         require_admin(ctx)
         item = patch_integration(db, ctx.company.id, ctx.user, key, payload)
         item["can_configure"] = True
+        if key == "whatsapp" and not uses_platform_whatsapp(db, ctx.company.id):
+            item.update(state="not_configured", detail=NO_WHATSAPP)
         return {"integration": item}
 
     @router.get("/workspaces/{company_id}/whatsapp/status", tags=["Workspace Data"])
-    def workspace_whatsapp_status(ctx: WorkspaceContext = Depends(get_workspace_context)) -> dict[str, Any]:
+    def workspace_whatsapp_status(ctx: WorkspaceContext = Depends(get_workspace_context), db: Session = Depends(get_db)) -> dict[str, Any]:
         require_read(ctx)
+        if not uses_platform_whatsapp(db, ctx.company.id):
+            # Blank settings: a client must never see the owner's number or account.
+            blank = get_whatsapp_diagnostics(settings=WhatsAppSettings(), include_live_check=False, include_templates=False)
+            issue = {"entity_type": "CONFIG", "error_code": None, "message": NO_WHATSAPP, "solution": None}
+            return {**blank, "blockers": [issue], "warnings": []}
         return get_whatsapp_diagnostics(client=whatsapp_client, include_live_check=True, include_templates=True)
 
     @router.post("/workspaces/{company_id}/agent/chat", tags=["Workspace Data"])

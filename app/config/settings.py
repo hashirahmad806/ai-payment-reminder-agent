@@ -252,6 +252,13 @@ def get_llm_settings(require_configured: bool = True) -> LLMSettings:
     return settings
 
 
+def get_platform_owner_emails() -> set[str]:
+    """Emails that run this website. Set on the server only; empty means nobody is the owner."""
+    load_dotenv(ENV_PATH, override=False)
+    raw = os.getenv("PLATFORM_OWNER_EMAIL", "")
+    return {email.strip().lower() for email in raw.split(",") if email.strip()}
+
+
 def get_google_oauth_client_id() -> str:
     """Return configured Google OAuth client id (empty when not configured)."""
     load_dotenv(ENV_PATH, override=False)

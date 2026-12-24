@@ -75,7 +75,7 @@ it('due queue gives a read-only member no way to create drafts', async () => {
   expect(screen.queryByRole('button', { name: 'Create drafts' })).not.toBeInTheDocument()
 })
 
-it('settings lets only an owner invite another owner, and shows the code', async () => {
+it('settings lets only an owner invite another owner, and shows the link', async () => {
   mocks.getIntegrations.mockResolvedValue({ integrations: [] })
   mocks.listMembers.mockResolvedValue({ members: [] })
   mocks.can.mockImplementation((permission: string) => permission !== 'owner')
@@ -86,5 +86,5 @@ it('settings lets only an owner invite another owner, and shows the code', async
   expect(within(role).queryByRole('option', { name: 'Owner' })).not.toBeInTheDocument()
   await user.type(screen.getByLabelText('Email to invite'), 'new@example.test')
   await user.click(screen.getByRole('button', { name: 'Create invitation' }))
-  expect(await screen.findByText('code-123')).toBeInTheDocument()
+  expect(await screen.findByText(`${window.location.origin}/onboarding#invite=code-123`)).toBeInTheDocument()
 })

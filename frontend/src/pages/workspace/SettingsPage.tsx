@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { PageHeader, WorkspaceErrorState, WorkspaceSkeletonRows } from '../../components/workspace/WorkspaceStates'
 import { formatWorkspaceDate, roleLabel, titleCase } from '../../lib/formatWorkspace'
+import { signUpLink } from '../../lib/signUpLink'
 import { errorText, useAsyncData } from '../../lib/useAsyncData'
 import { workspaceApi } from '../../lib/workspaceApi'
 import { useAuth } from '../../state/AuthContext'
@@ -121,12 +122,12 @@ function InviteForm({ workspaceId }: { workspaceId: string }) {
     }
   }
 
-  async function copy(token: string) {
+  async function copy(link: string) {
     try {
-      await navigator.clipboard.writeText(token)
+      await navigator.clipboard.writeText(link)
       setCopied(true)
     } catch {
-      setError('Copying was blocked. Select the code and copy it yourself.')
+      setError('Copying was blocked. Select the link and copy it yourself.')
     }
   }
 
@@ -152,18 +153,18 @@ function InviteForm({ workspaceId }: { workspaceId: string }) {
       {invitation ? (
         <div role="status" className="ws-inline-success">
           <p>
-            Share this code with {invitation.email}. PayPulse does not email it, and it is shown only once. It expires{' '}
+            Send this link to {invitation.email}. PayPulse does not email it, and it is shown only once. It expires{' '}
             {formatWorkspaceDate(invitation.expires_at)}.
           </p>
-          <code className="mt-2 block break-all font-mono text-xs">{invitation.invite_token}</code>
+          <code className="mt-2 block break-all font-mono text-xs">{signUpLink('invite', invitation.invite_token)}</code>
           <Button
             size="sm"
             variant="secondary"
             className="mt-2"
             icon={<Copy size={14} weight="bold" />}
-            onClick={() => void copy(invitation.invite_token)}
+            onClick={() => void copy(signUpLink('invite', invitation.invite_token))}
           >
-            {copied ? 'Copied' : 'Copy code'}
+            {copied ? 'Copied' : 'Copy link'}
           </Button>
         </div>
       ) : null}

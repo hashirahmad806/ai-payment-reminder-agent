@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 # project root directory
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -18,13 +19,19 @@ DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_PATH = DATABASE_DIR / "payment_reminder.db"
 
 
+def _normalize_database_url(url: str) -> str:
+    """Point the PostgreSQL addresses hosts hand out at the installed driver (psycopg 3)."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 def _resolve_database_url() -> str:
     """Resolve DATABASE_URL from environment or default to local SQLite."""
     configured = os.getenv("DATABASE_URL", "").strip()
     if configured:
-        if configured.startswith("postgres://"):
-            return configured.replace("postgres://", "postgresql://", 1)
-        return configured
+        return _normalize_database_url(configured)
     return f"sqlite:///{DATABASE_PATH.as_posix()}"
 
 
@@ -35,6 +42,8 @@ _IS_SQLITE = DATABASE_URL.startswith("sqlite")
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if _IS_SQLITE else {},
+    # Hosted databases close idle connections; check one before using it.
+    pool_pre_ping=not _IS_SQLITE,
 )
 
 
@@ -132,10 +141,87 @@ def ensure_company_scope_columns(target_engine: Engine = engine) -> None:
                     pass
 
 
+def _rebuild_sqlite_payments(target_engine: Engine) -> None:
+    """Copy payments into a table without the old rule. SQLite cannot drop one in place."""
+    from app.database.models import Payment
+
+    table = Payment.__table__
+    columns = [col["name"] for col in inspect(target_engine).get_columns("payments")]
+    unknown = set(columns) - set(table.columns.keys())
+    if unknown:
+        raise RuntimeError(f"payments has columns this version does not know: {sorted(unknown)}")
+    create = str(CreateTable(table).compile(target_engine)).replace(
+        "CREATE TABLE payments", "CREATE TABLE payments_new", 1
+    )
+    names = ", ".join(columns)
+    raw = target_engine.raw_connection()
+    connection = raw.driver_connection
+    previous = connection.isolation_level
+    try:
+        # Python must not open transactions by itself here: the whole swap is one transaction.
+        connection.isolation_level = None
+        enforced = connection.execute("PRAGMA foreign_keys").fetchone()[0]
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(create)
+            connection.execute(f"INSERT INTO payments_new ({names}) SELECT {names} FROM payments")
+            connection.execute("DROP TABLE payments")
+            connection.execute("ALTER TABLE payments_new RENAME TO payments")
+            for index in sorted(table.indexes, key=lambda item: item.name or ""):
+                connection.execute(str(CreateIndex(index).compile(target_engine)))
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
+    finally:
+        connection.isolation_level = previous
+        raw.close()
+
+
+def _sqlite_invoice_rule_exists(target_engine: Engine) -> bool:
+    """Ask SQLite itself; reading the table's text misses some ways of writing the rule."""
+    with target_engine.connect() as conn:
+        for row in conn.execute(text("PRAGMA index_list(payments)")).all():
+            # origin "u": created by a UNIQUE rule inside the table, so it cannot be dropped alone.
+            if row[3] == "u":
+                columns = conn.execute(text("SELECT name FROM pragma_index_info(:index)"), {"index": row[1]})
+                if columns.scalars().all() == ["invoice_number"]:
+                    return True
+    return False
+
+
+def ensure_invoice_numbers_per_company(target_engine: Engine = engine) -> None:
+    """Older databases allowed each invoice number once across all companies."""
+    inspector = inspect(target_engine)
+    if "payments" not in inspector.get_table_names():
+        return
+    old_rules = []
+    if target_engine.dialect.name != "sqlite":
+        rules = inspector.get_unique_constraints("payments")
+        old_rules = [rule for rule in rules if rule["column_names"] == ["invoice_number"]]
+    elif _sqlite_invoice_rule_exists(target_engine):
+        _rebuild_sqlite_payments(target_engine)
+        return
+
+    from app.database.models import Payment
+
+    with target_engine.begin() as conn:
+        for rule in old_rules:
+            name = conn.dialect.identifier_preparer.quote(rule["name"])
+            conn.execute(text(f"ALTER TABLE payments DROP CONSTRAINT {name}"))
+        for index in Payment.__table__.indexes:
+            if index.unique:
+                index.create(conn, checkfirst=True)
+
+
 def ensure_database_schema(target_engine: Engine = engine) -> None:
     """Run additive migrations needed by legacy and workspace features."""
     ensure_reminder_delivery_columns(target_engine)
     ensure_company_scope_columns(target_engine)
+    ensure_invoice_numbers_per_company(target_engine)
 
 
 ensure_database_schema(engine)

@@ -16,6 +16,7 @@ openpyxl
 
 # Database
 sqlalchemy
+psycopg[binary]
 
 # Backend API (Future React Integration)
 fastapi

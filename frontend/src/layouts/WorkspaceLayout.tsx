@@ -4,6 +4,7 @@ import {
   ClipboardText,
   Clock,
   GearSix,
+  Handshake,
   List,
   PaperPlaneTilt,
   SignOut,
@@ -123,6 +124,15 @@ export function WorkspaceLayout() {
                 </NavLink>
               )
             })}
+            {user?.is_platform_owner ? (
+              <NavLink
+                to="/admin"
+                className={({ isActive }) => `dash-nav-btn ${isActive ? 'active' : ''}`}
+                onClick={() => setMenuOpen(false)}
+              >
+                <span className="ws-nav-label"><Handshake size={18} weight="bold" aria-hidden="true" />Clients</span>
+              </NavLink>
+            ) : null}
           </nav>
         </div>
 

@@ -50,11 +50,14 @@ class RegisterRequest(BaseModel):
     """Register a new owner + company."""
 
     email: EmailStr
-    password: str = Field(min_length=8)
-    full_name: str = Field(min_length=1)
-    company_name: str = Field(min_length=1)
-    lending_type: str | None = None
-    currency: str | None = None
+    password: str = Field(min_length=8, max_length=200)
+    full_name: str = Field(min_length=1, max_length=160)
+    # Not needed by a teammate joining an existing company.
+    company_name: str | None = Field(default=None, max_length=160)
+    activation_code: str | None = None
+    invite_token: str | None = None
+    lending_type: str | None = Field(default=None, max_length=80)
+    currency: str | None = Field(default=None, max_length=10)
     whatsapp_provider: str | None = None
     ai_provider: str | None = None
 
@@ -63,7 +66,20 @@ class LoginRequest(BaseModel):
     """Password login request."""
 
     email: EmailStr
-    password: str
+    password: str = Field(max_length=200)
+
+
+class ActivationCheckRequest(BaseModel):
+    """Read who an activation link is for."""
+
+    code: str = Field(min_length=1, max_length=200)
+
+
+class ActivationLinkCreateRequest(BaseModel):
+    """Let a client create one workspace."""
+
+    email: EmailStr
+    company_name: str | None = Field(default=None, max_length=160)
 
 
 class GoogleAuthRequest(BaseModel):
@@ -82,17 +98,18 @@ class AcceptInvitationRequest(BaseModel):
 class WorkspaceCreateRequest(BaseModel):
     """Create a workspace."""
 
-    name: str = Field(min_length=1)
-    lending_type: str | None = None
-    currency: str | None = None
+    name: str = Field(min_length=1, max_length=160)
+    activation_code: str | None = None
+    lending_type: str | None = Field(default=None, max_length=80)
+    currency: str | None = Field(default=None, max_length=10)
 
 
 class WorkspacePatchRequest(BaseModel):
     """Patch workspace fields."""
 
-    name: str | None = None
-    lending_type: str | None = None
-    currency: str | None = None
+    name: str | None = Field(default=None, max_length=160)
+    lending_type: str | None = Field(default=None, max_length=80)
+    currency: str | None = Field(default=None, max_length=10)
     onboarding_complete: bool | None = None
     settings: dict[str, Any] | None = None
 
@@ -107,9 +124,9 @@ class InvitationCreateRequest(BaseModel):
 class CustomerCreateRequest(BaseModel):
     """Create tenant customer."""
 
-    customer_id: str | None = None
-    full_name: str = Field(min_length=1)
-    phone: str = Field(min_length=1)
+    customer_id: str | None = Field(default=None, max_length=20)
+    full_name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(min_length=1, max_length=20)
     email: EmailStr | None = None
 
 
@@ -117,9 +134,9 @@ class PaymentCreateRequest(BaseModel):
     """Create tenant payment."""
 
     customer_id: str = Field(min_length=1)
-    invoice_number: str | None = None
+    invoice_number: str | None = Field(default=None, max_length=50)
     amount: float = Field(gt=0)
-    currency: str | None = "PKR"
+    currency: str | None = Field(default="PKR", max_length=10)
     due_date: str
     status: Literal["pending", "paid", "overdue"] = "pending"
 

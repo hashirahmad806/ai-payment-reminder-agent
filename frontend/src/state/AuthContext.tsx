@@ -7,12 +7,13 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { ApiError, loadConnectionSettings, saveConnectionSettings } from '../lib/api'
+import { ApiError, loadConnectionSettings } from '../lib/api'
 import { sessionStore } from '../lib/session'
 import { onSessionEnded, workspaceApi, type WorkspaceApiConfig } from '../lib/workspaceApi'
 import type {
   AuthResponse,
   AuthUser,
+  RegisterPayload,
   WorkspaceRole,
   WorkspaceSummary,
 } from '../types/workspace'
@@ -28,20 +29,10 @@ interface AuthContextValue {
   bootstrapping: boolean
   error: string | null
   config: WorkspaceApiConfig
-  setAccessKey: (apiKey: string) => void
   setActiveWorkspaceId: (id: string) => void
   refresh: () => Promise<void>
   login: (email: string, password: string) => Promise<void>
-  register: (payload: {
-    email: string
-    password: string
-    full_name: string
-    company_name: string
-    lending_type?: string
-    currency?: string
-    whatsapp_provider?: string
-    ai_provider?: string
-  }) => Promise<void>
+  register: (payload: RegisterPayload, serverKey?: string) => Promise<void>
   google: (idToken: string, inviteToken?: string) => Promise<void>
   logout: () => Promise<void>
   acceptInvitation: (inviteToken: string) => Promise<void>
@@ -73,7 +64,7 @@ function messageFromError(error: unknown): string {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [baseSettings, setBaseSettings] = useState(() => loadConnectionSettings())
+  const [baseSettings] = useState(() => loadConnectionSettings())
   const [token, setToken] = useState<string | null>(() => sessionStore.getToken())
   const [user, setUser] = useState<AuthUser | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
@@ -149,10 +140,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh()
   }, [refresh])
 
-  const setAccessKey = useCallback((apiKey: string) => {
-    setBaseSettings((current) => saveConnectionSettings({ ...current, apiKey }))
-  }, [])
-
   const setActiveWorkspaceId = useCallback((id: string) => {
     sessionStore.setWorkspaceId(id)
     setActiveWorkspaceIdState(id)
@@ -168,18 +155,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const register = useCallback(
-    async (payload: {
-      email: string
-      password: string
-      full_name: string
-      company_name: string
-      lending_type?: string
-      currency?: string
-      whatsapp_provider?: string
-      ai_provider?: string
-    }) => {
+    async (payload: RegisterPayload, serverKey?: string) => {
       setError(null)
-      const response = await workspaceApi.register(baseSettings, payload)
+      const response = await workspaceApi.register(baseSettings, payload, serverKey)
       applyAuth(response)
     },
     [applyAuth, baseSettings],
@@ -239,7 +217,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       bootstrapping,
       error,
       config,
-      setAccessKey,
       setActiveWorkspaceId,
       refresh,
       login,
@@ -258,7 +235,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       bootstrapping,
       error,
       config,
-      setAccessKey,
       setActiveWorkspaceId,
       refresh,
       login,

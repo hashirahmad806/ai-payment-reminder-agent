@@ -8,6 +8,7 @@ const TITLES: Record<string, string> = {
   '/login': 'Sign in',
   '/onboarding': 'Create workspace',
   '/workspaces': 'Your workspaces',
+  '/admin': 'Clients',
   '/app/overview': 'Overview',
   '/app/borrowers': 'Borrowers & loans',
   '/app/due-queue': 'Due & return queue',

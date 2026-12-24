@@ -13,6 +13,42 @@ export interface AuthUser {
   id: string
   email: string
   full_name: string
+  is_platform_owner?: boolean
+}
+
+export interface RegisterPayload {
+  email: string
+  password: string
+  full_name: string
+  company_name?: string
+  activation_code?: string
+  invite_token?: string
+  lending_type?: string
+  currency?: string
+  whatsapp_provider?: string
+  ai_provider?: string
+}
+
+export interface ActivationLink {
+  id: string
+  email: string
+  company_name: string | null
+  state: 'waiting' | 'used' | 'expired' | 'cancelled'
+  created_at: string
+  expires_at: string
+  used_at: string | null
+}
+
+/** The code is returned once, when the link is made. */
+export interface NewActivationLink {
+  code: string
+  link: ActivationLink
+}
+
+export interface ActivationDetails {
+  email: string
+  company_name: string | null
+  has_account: boolean
 }
 
 export interface WorkspaceSummary {

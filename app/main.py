@@ -35,7 +35,7 @@ from app.data.importer import import_excel_data
 from app.database.connection import (
     SessionLocal,
     engine,
-    ensure_reminder_delivery_columns,
+    ensure_database_schema,
 )
 from app.database.models import Base, Customer
 from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient
@@ -116,7 +116,7 @@ def ensure_database_ready(
 ) -> None:
     """Create schema tables if missing and seed from Excel when customers is empty."""
     Base.metadata.create_all(bind=target_engine)
-    ensure_reminder_delivery_columns(target_engine)
+    ensure_database_schema(target_engine)
     if not seed_from_excel:
         return
 
@@ -197,13 +197,24 @@ def create_app(
             return api_key.strip()
         return os.getenv("APP_API_KEY", "").strip()
 
-    def require_api_key(
-        provided_key: str | None = Security(api_key_header),
-    ) -> None:
+    # Only a caller that passes api_key="" (tests, scripts) switches the key off.
+    # A server that forgot to set APP_API_KEY stays closed.
+    key_disabled = api_key is not None and not api_key.strip()
+
+    def has_server_key(provided_key: str | None = Security(api_key_header)) -> bool:
         expected = _resolved_api_key()
         if not expected:
-            return
-        if not provided_key or not hmac.compare_digest(provided_key, expected):
+            return key_disabled
+        return bool(provided_key) and hmac.compare_digest(provided_key.encode(), expected.encode())
+
+    def require_api_key(allowed: bool = Depends(has_server_key)) -> None:
+        """Older addresses see every company, so they are for the website owner only."""
+        if not allowed and not _resolved_api_key():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Set APP_API_KEY on the server to use this address.",
+            )
+        if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or missing X-API-Key header.",
@@ -255,7 +266,7 @@ def create_app(
             "status": "ok",
             "docs": "/docs",
             "health": "/health",
-            "api_key_protected": bool(_resolved_api_key()),
+            "api_key_protected": not key_disabled,
             **_config_status_snapshot(),
         }
 
@@ -710,7 +721,7 @@ def create_app(
     fastapi_app.state.session_factory = session_factory
     fastapi_app.include_router(
         build_workspace_router(
-            require_api_key_dep=require_api_key,
+            has_server_key=has_server_key,
             session_factory=session_factory,
             whatsapp_client=whatsapp_client,
         )

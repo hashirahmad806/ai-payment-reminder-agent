@@ -265,7 +265,11 @@ def _next_invoice_number(db: Session, company_id: str) -> str:
     count = db.query(func.count(Payment.payment_id)).filter(Payment.company_id == company_id).scalar() or 0
     for n in range(count + 1, count + 10000):
         cand = f"INV-{company_id[-4:]}-{n:04d}"
-        exists = db.query(Payment.invoice_number).filter(Payment.invoice_number == cand).first()
+        exists = (
+            db.query(Payment.payment_id)
+            .filter(Payment.company_id == company_id, Payment.invoice_number == cand)
+            .first()
+        )
         if not exists:
             return cand
     raise HTTPException(status_code=500, detail="Unable to generate invoice number.")
@@ -277,11 +281,12 @@ def create_payment(db: Session, company_id: str, actor: User, payload: dict[str,
         raise HTTPException(status_code=404, detail="Customer not found.")
     payment_id = _next_payment_id(db, company_id)
     invoice_number = (payload.get("invoice_number") or "").strip() or _next_invoice_number(db, company_id)
-    # ensure invoice unique globally
-    if db.query(Payment).filter(Payment.invoice_number == invoice_number).first():
-        if payload.get("invoice_number"):
-            raise HTTPException(status_code=409, detail="Invoice number already exists.")
-        invoice_number = _next_invoice_number(db, company_id)
+    # Two companies may both have an INV-001; one company may not.
+    taken = db.query(Payment.payment_id).filter(
+        Payment.company_id == company_id, Payment.invoice_number == invoice_number
+    )
+    if taken.first():
+        raise HTTPException(status_code=409, detail="Invoice number already exists.")
     try:
         due = date.fromisoformat(payload["due_date"])
     except Exception as exc:

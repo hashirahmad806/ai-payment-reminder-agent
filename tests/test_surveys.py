@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database.models import Base
 from app.main import create_app
+from conftest import activation_code
 from app.services.survey_service import FOLLOWUP_MESSAGE, is_stop, parse_choice, parse_pay_date
 
 PHONE = "923005550101"
@@ -59,10 +60,10 @@ class World:
         )
         self.headers, self.workspace = self.register("owner@example.com")
 
-    def register(self, email):
+    def register(self, email, code=None):
         body = self.http.post(
             "/auth/register",
-            json={"email": email, "password": "test-password-1", "full_name": "Owner", "company_name": email},
+            json={"email": email, "password": "test-password-1", "full_name": "Owner", "company_name": email, "activation_code": code},
         ).json()
         return {"Authorization": f"Bearer {body['token']}"}, body["workspaces"][0]["id"]
 
@@ -284,7 +285,9 @@ def test_untrusted_and_unrelated_messages_change_nothing(world, monkeypatch):
 
 def test_other_companies_cannot_see_or_send_surveys(world):
     survey_id = world.sent_survey()
-    other_headers, other_workspace = world.register("other@example.com")
+    other_headers, other_workspace = world.register(
+        "other@example.com", activation_code(world.http, world.headers, "other@example.com")
+    )
     assert world.call("GET", "/surveys", headers=other_headers).status_code == 404
     world.headers, world.workspace = other_headers, other_workspace
     assert world.surveys() == []

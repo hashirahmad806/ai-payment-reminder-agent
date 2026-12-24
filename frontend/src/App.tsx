@@ -20,6 +20,7 @@ const BorrowersPage = lazy(() => import('./pages/workspace/BorrowersPage').then(
 const DueQueuePage = lazy(() => import('./pages/workspace/DueQueuePage').then((module) => ({ default: module.DueQueuePage })))
 const OverviewPage = lazy(() => import('./pages/workspace/OverviewPage').then((module) => ({ default: module.OverviewPage })))
 const RemindersPage = lazy(() => import('./pages/workspace/RemindersPage').then((module) => ({ default: module.RemindersPage })))
+const ClientsPage = lazy(() => import('./pages/ClientsPage').then((module) => ({ default: module.ClientsPage })))
 const SettingsPage = lazy(() => import('./pages/workspace/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const SurveysPage = lazy(() => import('./pages/workspace/SurveysPage').then((module) => ({ default: module.SurveysPage })))
 const WorkspacesPage = lazy(() => import('./pages/WorkspacesPage').then((module) => ({ default: module.WorkspacesPage })))
@@ -103,10 +104,10 @@ function NoWorkspace() {
         </p>
         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
           <Link
-            to="/onboarding"
+            to="/workspaces"
             className="inline-flex h-11 items-center justify-center rounded-full bg-[var(--color-primary-strong)] px-4 text-sm font-semibold text-white hover:bg-[var(--color-primary-strong-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
           >
-            Create a workspace
+            Join or create a workspace
           </Link>
           <button
             type="button"
@@ -214,6 +215,16 @@ export default function App() {
           <Route path="surveys" element={<SurveysPage />} />
           <Route path="agent" element={<AgentPage />} />
           <Route path="settings" element={<SettingsPage />} />
+        </Route>
+        <Route
+          path="admin"
+          element={
+            <RequireWorkspace>
+              <WorkspaceLayout />
+            </RequireWorkspace>
+          }
+        >
+          <Route index element={<ClientsPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
