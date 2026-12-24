@@ -88,3 +88,27 @@ export function loanFace(loan: SampleLoan, currency: string): CardFace {
   const tone = loan.bucket === 'overdue' ? 'danger' : loan.bucket === 'due_today' ? 'warning' : 'info'
   return { title: loan.borrower, detail: loan.invoice, amount: `${currency} ${loan.amount.toLocaleString('en-US')}`, date: loan.due, status, tone }
 }
+
+export function drawStage(title: string, lines: readonly string[], tag: string, human: boolean, colour: Palette) {
+  const { canvas, pen } = blank(colour('surface'))
+  pen.fillStyle = colour('ink')
+  pen.font = `700 60px ${HEADING}`
+  pen.fillText(title, PAD, 128, WIDTH - PAD * 2)
+  pen.fillStyle = colour('ink-secondary')
+  pen.font = `500 32px ${MONO}`
+  lines.forEach((line, index) => pen.fillText(line, PAD, 212 + index * 52, WIDTH - PAD * 2))
+  pill(pen, tag, PAD, 490, colour(human ? 'warning-soft' : 'primary-soft'), colour(human ? 'warning-ink' : 'primary-ink'))
+  return canvas
+}
+
+export function drawTile(name: string, note: string, dark: boolean, colour: Palette) {
+  const { canvas, pen } = blank(colour(dark ? 'obsidian-panel' : 'surface'))
+  pen.textAlign = 'center'
+  pen.fillStyle = colour(dark ? 'on-dark' : 'ink')
+  pen.font = `800 ${dark ? 150 : 118}px ${HEADING}`
+  pen.fillText(name, WIDTH / 2, 310, WIDTH - PAD * 2)
+  pen.fillStyle = colour(dark ? 'primary-lift' : 'ink-muted')
+  pen.font = `600 ${dark ? 58 : 66}px ${BODY}`
+  pen.fillText(note, WIDTH / 2, 430, WIDTH - PAD * 2)
+  return canvas
+}

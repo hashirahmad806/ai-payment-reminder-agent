@@ -109,7 +109,8 @@ Defined in [frontend/package.json](frontend/package.json) and [frontend/vite.con
 - **Styling:** Tailwind CSS `^4.3.5` integrated via `@tailwindcss/vite` `^4.3.5` (no legacy `postcss.config.js` v3 plugin)
 - **Icons:** `@phosphor-icons/react` `^2.1.10`
 - **Build & Tooling:** Vite `^8.4.0` (`@vitejs/plugin-react` `^6.3.0`) + `oxlint` `^1.94.0` (`react`, `typescript`, `oxc` plugins with React Compiler checks enabled in [frontend/.oxlintrc.json](frontend/.oxlintrc.json))
-- **3D and scrolling:** `three` draws the home page story (`frontend/src/components/public/story/`), loaded as its own file only when the device can show it. It must stay decorative (`aria-hidden`, the text says the same), draw only while something moves, and fall back to the still cards for reduced motion or no WebGL. `lenis` smooths mouse-wheel scrolling on public pages only, never in the workspace.
+- **3D and scrolling:** `three` draws one scene for each public page (`frontend/src/components/public/story/`; `stage3d.ts` runs them all, and each `*Scene.ts` holds only its own shapes and movement), loaded as its own file only when the device can show it. It must stay decorative (`aria-hidden`, the text says the same), draw only while something moves, and fall back to the still cards for reduced motion or no WebGL. `lenis` smooths mouse-wheel scrolling on public pages only, never in the workspace.
+- **Motion choice:** `frontend/src/lib/motionPreference.ts` decides for CSS, 3D and scrolling. Style against `:root[data-motion='full']` or `'reduced'`, never `prefers-reduced-motion`, so the visitor's Play/Stop button always works.
 - **Dev Proxy:** `/api` rewrites cleanly to `https://ai-payment-reminder-agent.onrender.com` in `vite.config.ts` so local UI development works seamlessly against Render without browser CORS friction.
 
 ---

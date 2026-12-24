@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
+import { currentMotion } from '../../lib/motionPreference'
 
 const DURATION_MS = 450
 
 /** Counts to its value once when it first appears; later changes apply directly. */
 export function SettlingNumber({ value, format }: { value: number; format: (value: number) => string }) {
   const [progress, setProgress] = useState(() =>
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0,
+    currentMotion() === 'reduced' ? 1 : 0,
   )
   const settled = progress >= 1
 

@@ -323,6 +323,11 @@ def register_user(
     elif invite_token and not activation_code:
         _find_invitation(db, invite_token, email)
         joining = True
+    elif has_server_key and not activation_code:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This email is not the website owner's. Use the one set as PLATFORM_OWNER_EMAIL on the server.",
+        )
     else:
         link = check_link(db, activation_code, email)
     if get_user_by_email(db, email) is not None:

@@ -92,6 +92,13 @@ def test_clients_sign_in_and_work_without_the_server_key(site):
     assert site.http.get(f"/workspaces/{workspace}/customers", headers=headers).status_code == 200
 
 
+def test_the_server_key_with_another_email_names_the_real_reason(site):
+    response = site.register("someone.else@example.com", key=KEY)
+    assert response.status_code == 403
+    assert "PLATFORM_OWNER_EMAIL" in response.json()["detail"]
+    assert "PLATFORM_OWNER_EMAIL" not in site.register("someone.else@example.com").json()["detail"]
+
+
 LEGACY = [
     ("GET", "/customers"),
     ("GET", "/customers/C001/payments"),

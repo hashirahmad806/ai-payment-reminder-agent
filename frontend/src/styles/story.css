@@ -8,7 +8,7 @@
 .story-panel > .container-editorial { width: 100%; }
 .story-copy { width: min(100%, 500px); }
 .story-hero .story-copy { width: min(100%, 590px); }
-.story-title { margin: 0 0 24px; font-size: clamp(2.9rem, 6.4vw, 5.6rem); font-weight: 800; line-height: 0.98; letter-spacing: -0.035em; color: var(--color-on-dark); }
+.story-title { margin: 0 0 24px; font-size: clamp(2.9rem, 6.4vw, 5.6rem); font-weight: 800; line-height: 0.98; letter-spacing: -0.035em; text-wrap: balance; color: var(--color-on-dark); }
 .story-title span { color: var(--color-primary-lift); }
 .story-heading { margin: 0 0 18px; font-size: clamp(2rem, 4vw, 3.3rem); font-weight: 700; line-height: 1.06; color: var(--color-on-dark); text-wrap: balance; }
 .story-lead { max-width: 46ch; font-size: var(--type-xl); line-height: 1.6; color: var(--color-on-dark-secondary); }
@@ -64,7 +64,7 @@
 .review-actions span { display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface); }
 .review-actions .is-main { border-color: transparent; background: var(--color-primary-strong); color: var(--color-on-primary); }
 
-@media (prefers-reduced-motion: no-preference) {
+:root[data-motion='full'] {
   @supports (animation-timeline: view()) {
     .lens { animation: standUp linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
   }
@@ -109,9 +109,42 @@
   .review-list li:not(.is-open) { display: none; }
   .review-bar, .review-message { padding: 16px; }
 }
-@media (prefers-reduced-motion: reduce) {
+:root[data-motion='reduced'] {
   /* No scroll story: the picture belongs to the first screen and the steps follow as plain text. */
   .story-stage { position: absolute; inset: 0 0 auto; }
   .story-panels { margin-top: 0; }
   .story-panel:not(.story-hero) { min-height: 0; padding-block: 32px; }
+}
+
+/* Parts shared by the moving scenes on every public page */
+.story-rule { display: flex; gap: 10px; margin-top: 22px; font-size: var(--type-base); font-weight: 600; color: var(--color-on-dark); }
+.story-rule svg { flex-shrink: 0; margin-top: 2px; color: var(--color-primary-lift); }
+.is-waiting .story-rule svg { color: var(--color-wait); }
+.scene-note { margin-top: 18px; font-size: var(--type-md); color: var(--color-on-dark-muted); }
+.scene-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 460px; }
+.scene-picker button { min-height: 52px; padding: 10px 16px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 14px; background: rgba(255, 255, 255, 0.05); font-size: var(--type-lg); font-weight: 600; text-align: left; color: var(--color-on-dark); transition: background-color var(--duration-fast), color var(--duration-fast), transform var(--duration-fast) var(--ease-out-snappy); }
+.scene-picker button:hover { background: rgba(255, 255, 255, 0.12); }
+.scene-picker button:active { transform: scale(0.98); }
+.scene-picker button[aria-pressed='true'] { border-color: transparent; background: var(--color-surface); color: var(--color-ink); }
+.motion-toggle { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; padding-inline: 16px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 999px; background: var(--color-obsidian-deep); font-size: var(--type-sm); font-weight: 600; color: var(--color-on-dark); }
+.motion-toggle:hover { border-color: var(--color-primary-lift); }
+.motion-toggle.on-stage { position: absolute; z-index: 3; top: calc(100svh - 68px); right: 24px; }
+
+/* Sections stand up and headings rise as they are scrolled into view. */
+:root[data-motion='full'] {
+  @supports (animation-timeline: view()) {
+    .site-shell .section-breath > .container-editorial { perspective: 1500px; }
+    .section-breath .bezel-outer, .section-breath .bezel-dark-outer { transform-origin: 50% 100%; animation: leanUp linear both; animation-timeline: view(); animation-range: entry 0% cover 34%; }
+    .flint-section-title, .site-block-title { animation: riseUp linear both; animation-timeline: view(); animation-range: entry 0% cover 26%; }
+  }
+}
+@keyframes leanUp { from { rotate: 1 0 0 16deg; scale: 0.94; } to { rotate: 1 0 0 0deg; scale: 1; } }
+@keyframes riseUp { from { translate: 0 56px; } to { translate: 0 0; } }
+
+@media (max-width: 1023px) {
+  .motion-toggle.on-stage { top: 80px; right: auto; left: 16px; }
+  /* Only the icon while playing, so the button does not cover the picture. The words stay for screen readers. */
+  .motion-toggle.on-stage:not(.is-off) { width: 44px; justify-content: center; padding: 0; }
+  .motion-toggle.on-stage:not(.is-off) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .scene-picker button { min-height: 48px; font-size: var(--type-base); }
 }

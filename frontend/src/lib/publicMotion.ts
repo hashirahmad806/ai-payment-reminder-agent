@@ -1,9 +1,10 @@
 import Lenis from 'lenis'
 import { useEffect, useRef, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { currentMotion, useMotion } from './motionPreference'
 
 export function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  return currentMotion() === 'reduced'
 }
 
 /** Marks an element as revealed the first time it is on screen, or already scrolled past. */
@@ -34,12 +35,13 @@ export function useReveal<T extends HTMLElement>() {
 
 /** Eases mouse-wheel scrolling. Touch, keyboard and reduced-motion users keep the browser's own scrolling. */
 export function useSmoothScroll(pathname: string) {
+  const motion = useMotion()
   useEffect(() => {
-    if (prefersReducedMotion()) return
+    if (motion === 'reduced') return
     const lenis = new Lenis({ autoRaf: true, anchors: true, lerp: 0.12 })
     // A new page starts from its own position, never from the last page's movement.
     return () => lenis.destroy()
-  }, [pathname])
+  }, [pathname, motion])
 }
 
 const FILL = '.btn-pill, .btn-secondary-link, .fill-hover'

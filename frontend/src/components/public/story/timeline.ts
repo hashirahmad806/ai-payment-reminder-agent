@@ -1,4 +1,4 @@
-/** Where the story is, from 0 (first screen) to 4 (delivered). One unit is one screen of scrolling. */
+/** The home story runs from 0 (first screen) to 4 (delivered). One unit is one screen of scrolling. */
 export const STORY_END = 4
 
 export function clamp01(value: number) {
@@ -12,7 +12,7 @@ export function phase(at: number, from: number, to: number) {
 }
 
 export function storyPosition(sectionTop: number, screenHeight: number) {
-  return Math.min(STORY_END, Math.max(0, -sectionTop / Math.max(1, screenHeight)))
+  return Math.max(0, -sectionTop / Math.max(1, screenHeight))
 }
 
 export function storyState(at: number) {
@@ -27,4 +27,10 @@ export function storyState(at: number) {
     approved: phase(at, 3.12, 3.28),
     pass: phase(at, 3.2, 3.95),
   }
+}
+
+/** How far plate `index` is pulled out of the stack. Plate 0 belongs to the first screen after the opening one. */
+export function stackWeight(at: number, index: number, count: number) {
+  const leaves = index === count - 1 ? 0 : phase(at, index + 1.3, index + 1.7)
+  return phase(at, index + 0.35, index + 0.85) * (1 - leaves)
 }
