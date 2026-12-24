@@ -71,7 +71,7 @@ export function IntegrationsPage() {
                           aria-pressed={index === stage}
                           onClick={() => setStage(index)}
                         >
-                          <span className="font-mono">0{index + 1}</span>{item.label}
+                          {item.label}
                         </button>
                       ))}
                     </div>
@@ -90,7 +90,7 @@ export function IntegrationsPage() {
               <div className="bezel-outer">
                 <div className="bezel-inner site-card-pad site-provider">
                   <div className="site-row-between"><h2>Google Sign-In</h2>{live('google')}</div>
-                  <p>Your team can sign in with Google once the server has a client ID. Email and password always work.</p>
+                  <p>Your team can sign in with a Google account when this is switched on. Email and password always work.</p>
                 </div>
               </div>
             </div>
@@ -99,7 +99,7 @@ export function IntegrationsPage() {
               <div className="bezel-inner site-card-pad site-provider">
                 <div className="site-row-between"><h2>Google Sheets sync</h2><StatusPill tone="neutral">Planned</StatusPill></div>
                 <p>This is how your loan sheet will map to PayPulse. The sync is not built yet, so today you add records in the workspace.</p>
-                <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Planned sheet mapping">
+                <div className="data-table-wrap map-table" tabIndex={0} role="region" aria-label="Planned sheet mapping">
                   <table className="ledger-table is-compact">
                     <thead><tr><th>Sheet column</th><th>PayPulse field</th><th>Direction</th></tr></thead>
                     <tbody>

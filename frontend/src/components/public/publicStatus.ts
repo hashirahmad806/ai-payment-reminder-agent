@@ -53,9 +53,9 @@ export function statusLabel(status: ProviderStatus): string {
     case 'connected':
       return 'Connected'
     case 'configured':
-      return 'Configured'
+      return 'Available'
     case 'not_configured':
-      return 'Not configured'
+      return 'Not switched on'
     case 'unavailable':
       return 'Status unavailable'
     case 'unknown':

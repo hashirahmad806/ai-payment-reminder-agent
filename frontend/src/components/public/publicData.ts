@@ -195,8 +195,6 @@ export const ROLES = [
       'Read each prepared message beside the borrower and the amount.',
       'Mark a payment as paid when the money arrives.',
     ],
-    metric: 'Due windows in one queue',
-    value: '3',
   },
   {
     id: 'admin',
@@ -207,8 +205,6 @@ export const ROLES = [
       'See which connections are ready and which still need setup.',
       'Look back through the record of workspace actions.',
     ],
-    metric: 'Unapproved sends permitted',
-    value: '0',
   },
   {
     id: 'recovery',
@@ -219,25 +215,23 @@ export const ROLES = [
       'See what the agent read before it answered.',
       'Use survey replies to learn why payments are late.',
     ],
-    metric: 'Companies one answer can read',
-    value: '1',
   },
 ]
 
 export const PLANS = [
   {
     name: 'Guided',
-    eyebrow: 'For in-house teams',
+    audience: 'For in-house teams',
     text: 'Your loan officers run the daily queue while PayPulse does the heavy lifting.',
-    unit: '/ company workspace',
+    unit: 'per company workspace',
     features: ['Separate company workspace', 'AI reminder drafts', 'Late-payment surveys', 'Approval before every send'],
     cta: 'Start Guided',
   },
   {
     name: 'Fully Managed',
-    eyebrow: 'For lean credit teams',
+    audience: 'For lean credit teams',
     text: 'We help you set up the channel, watch delivery and tune the message timing.',
-    unit: '/ portfolio',
+    unit: 'per portfolio',
     features: ['Everything in Guided', 'Help with timing and tone', 'Help with failed deliveries', 'Your approver keeps the final say'],
     cta: 'Start Fully Managed',
     featured: true,
