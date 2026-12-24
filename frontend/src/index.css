@@ -81,7 +81,7 @@
   animation: fadeSlideUp 220ms var(--ease-out-snappy) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
+:root[data-motion='reduced'] {
   *,
   *::before,
   *::after {
@@ -93,6 +93,4 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-}
+:root[data-motion='full'] { scroll-behavior: smooth; }

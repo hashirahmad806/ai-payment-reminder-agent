@@ -9,13 +9,14 @@ import {
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ApiError } from '../../lib/api'
+import { authErrorMessage } from '../../lib/authErrors'
 import { workspaceApi } from '../../lib/workspaceApi'
 import type { ProvidersResponse } from '../../types/workspace'
 import { codeFromPaste } from '../../lib/signUpLink'
 import { useAuth } from '../../state/AuthContext'
 import { Button } from '../../components/ui/Button'
 import { AuthShell } from '../../components/auth/AuthShell'
+import { WorkspacePreview } from '../../components/auth/WorkspacePreview'
 
 declare global {
   interface Window {
@@ -66,12 +67,6 @@ function loadGoogleScript(): Promise<void> {
     script.onerror = () => reject(new Error('Google script failed to load.'))
     document.head.appendChild(script)
   })
-}
-
-function getErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.detail
-  if (error instanceof Error) return error.message
-  return 'Something went wrong. Please try again.'
 }
 
 interface FieldErrors {
@@ -141,7 +136,7 @@ export function LoginPage() {
             setGoogleSubmitting(true)
             void google(idToken, inviteToken.trim() || undefined)
               .then(() => navigate(destination))
-              .catch((error: unknown) => setFormError(getErrorMessage(error)))
+              .catch((error: unknown) => setFormError(authErrorMessage(error)))
               .finally(() => setGoogleSubmitting(false))
           },
           ux_mode: 'popup',
@@ -158,7 +153,7 @@ export function LoginPage() {
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setFormError(getErrorMessage(error))
+          setFormError(authErrorMessage(error))
         }
       })
 
@@ -191,7 +186,7 @@ export function LoginPage() {
       await login(email.trim(), password)
       navigate(destination)
     } catch (error: unknown) {
-      setFormError(getErrorMessage(error))
+      setFormError(authErrorMessage(error))
     } finally {
       setSubmitting(false)
     }
@@ -210,7 +205,7 @@ export function LoginPage() {
       await acceptInvitation(codeFromPaste(token))
       navigate(destination)
     } catch (error: unknown) {
-      setFormError(getErrorMessage(error))
+      setFormError(authErrorMessage(error))
     } finally {
       setInviteSubmitting(false)
     }
@@ -223,9 +218,9 @@ export function LoginPage() {
   return (
     <AuthShell
       mode="signin"
-      eyebrow="Company workspace"
-      title="Sign in to your company recovery workspace."
-      lead="Keep borrowers, payments, reminders and delivery history together in a workspace built for your lending team."
+      title="Pick up where your loan book left off."
+      lead="See who is late, review today's reminders, and approve what should go out."
+      aside={<WorkspacePreview company="" person="" currency="PKR" />}
       cardTitle="Welcome back"
       cardText="Use your work email and password to continue."
       errors={errorSummary}

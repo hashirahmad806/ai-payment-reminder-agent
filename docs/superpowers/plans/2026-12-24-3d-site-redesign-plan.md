@@ -61,9 +61,9 @@ Built and tested on the branch `feature/site-3d-redesign`. Not merged yet.
 - [x] Works without 3D and with reduced motion
 
 ### Stage 2: Other public pages and sign-in
-- [ ] Platform, Solutions and Integrations in the new style
-- [ ] Sign-in and sign-up
-- [ ] Picture and title for links shared on WhatsApp
+- [x] Platform, Solutions and Integrations in the new style
+- [x] Sign-in and sign-up
+- [x] Picture and title for links shared on WhatsApp
 
 ### Stage 3: Workspace, full stack
 - [ ] Live updates: replies, receipts and counts appear without a refresh

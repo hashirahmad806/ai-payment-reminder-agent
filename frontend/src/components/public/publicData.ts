@@ -279,10 +279,6 @@ export const PLATFORM_POINTS = [
 
 export const CAPABILITIES = [
   { name: 'Borrower and payment lookup', tag: 'Your company only', text: 'Finds a borrower’s contact details, open payments and history inside the active workspace.' },
-  { name: 'Due-date sorting', tag: 'Overdue · Today · 1–30 days', text: 'Sorts every open payment by date with plain calculations, not AI guesses.' },
-  { name: 'Reminder drafting', tag: 'Groq or OpenAI', text: 'Prepares polite messages with the exact amount, invoice and due date.' },
-  { name: 'Human approval', tag: 'Always on', text: 'Holds every draft until a person approves it. The agent cannot approve or send.' },
-  { name: 'WhatsApp sending', tag: 'Green-API or Meta', text: 'Starts with a test run, then sends approved messages through your chosen channel.' },
   { name: 'Late-payment surveys', tag: 'Ask why, ask when', text: 'Asks late borrowers what happened and collects the date they expect to pay.' },
 ]
 

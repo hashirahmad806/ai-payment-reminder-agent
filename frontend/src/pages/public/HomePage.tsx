@@ -8,8 +8,13 @@ import {
   type Bucket,
 } from '../../components/public/publicData'
 import { Lens } from '../../components/public/Lens'
-import { StoryStage } from '../../components/public/story/StoryStage'
+import { MotionToggle } from '../../components/public/MotionToggle'
+import { loanFace } from '../../components/public/story/cardArt'
+import { SceneStage } from '../../components/public/story/SceneStage'
 import { CheckList, Eyebrow, PillLink, Reveal, SectionHead, StatusPill } from '../../components/public/PublicPrimitives'
+
+const loadScene = () => import('../../components/public/story/ledgerScene')
+const STILL = [COMPANIES[1].loans[0], COMPANIES[0].loans[1], COMPANIES[0].loans[0]].map((loan) => loanFace(loan, 'PKR'))
 
 const STORY = [
   {
@@ -56,7 +61,8 @@ export function HomePage() {
 function Story() {
   return (
     <section className="story" id="top">
-      <StoryStage />
+      <SceneStage load={loadScene} still={STILL} />
+      <MotionToggle className="on-stage" />
       <div className="story-panels">
         <div className="story-panel story-hero">
           <div className="container-editorial">
@@ -101,7 +107,7 @@ function ReadFirst() {
   return (
     <section className="flint-section read-first">
       <div className="container-editorial">
-        <SectionHead eyebrow="The review screen" title="Read every word before it leaves.">
+        <SectionHead title="Read every word before it leaves.">
           The borrower, the amount and the full message sit side by side.<span className="lens-hint"> Move over the picture to look closer.</span>
         </SectionHead>
         <figure className="review-tilt">
@@ -173,7 +179,7 @@ function Problem() {
   return (
     <section className="flint-section flint-problem-section" id="problem">
       <div className="container-editorial">
-        <SectionHead eyebrow="The operations problem" title="Why loan returns keep stalling.">
+        <SectionHead title="Why loan returns keep stalling.">
           Lending teams do not lack effort. They lack a clean loop between the loan book, the borrower conversation and proof
           that a message arrived.
         </SectionHead>
@@ -204,7 +210,7 @@ function Solution() {
   return (
     <section className="flint-section flint-solution-section" id="agent-demo">
       <div className="container-editorial">
-        <SectionHead dark eyebrow="The answer: PayPulse" title="One agent. The whole return loop.">
+        <SectionHead dark title="One agent. The whole return loop.">
           PayPulse watches the loan book, prepares respectful drafts and brings your team in at the exact moment a decision is
           needed.
         </SectionHead>
@@ -291,7 +297,7 @@ function Coverage() {
   return (
     <section className="flint-section flint-bento-section">
       <div className="container-editorial">
-        <SectionHead eyebrow="Everything in one place" title="One system for borrowers, loan returns and multi-company control.">
+        <SectionHead title="One system for borrowers, loan returns and multi-company control.">
           Try the examples below. They use sample records and show how each company tracks payments, approvals and delivery.
         </SectionHead>
         <Reveal className="bento-asymmetric" stagger>
@@ -457,7 +463,7 @@ function Plans() {
   return (
     <section className="flint-section flint-plans-section" id="plans">
       <div className="container-editorial">
-        <SectionHead eyebrow="Ways to run PayPulse" title="Pick the right level of involvement.">
+        <SectionHead title="Pick the right level of involvement.">
           Both plans keep the human approval gate. The difference is who watches the queue and tunes the timing.
         </SectionHead>
         <Reveal className="flint-plan-grid" stagger>

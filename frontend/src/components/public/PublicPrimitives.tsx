@@ -54,12 +54,10 @@ export function PillLink({
 }
 
 export function SectionHead({
-  eyebrow,
   title,
   children,
   dark = false,
 }: {
-  eyebrow: string
   title: string
   children: ReactNode
   dark?: boolean
@@ -67,7 +65,6 @@ export function SectionHead({
   return (
     <Reveal className={`flint-section-head ${dark ? 'flint-section-head-light' : ''}`}>
       <div>
-        <Eyebrow dark={dark}>{eyebrow}</Eyebrow>
         <h2 className="flint-section-title">{title}</h2>
       </div>
       <p className="flint-section-subtitle">{children}</p>
