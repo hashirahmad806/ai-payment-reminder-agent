@@ -1,5 +1,5 @@
 """What a borrower reads, and who must not be sent anything."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -8,9 +8,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.database.models import Base
 from app.main import create_app
-from app.services.message_service import generate_reminder_message
+from app.database.models import Base, Customer, Payment, Reminder
+from app.services.message_service import generate_reminder_message, message_for
+from app.tools.reminder_tools import set_reminder_approval_status
 from app.services.reminder_service import _resolve_template_dispatch
 
 KEY = "server-key-for-tests"
@@ -101,3 +102,37 @@ def test_a_paid_loan_is_never_reminded_until_the_payment_is_undone(gulf):
     gulf.call("PATCH", f"/payments/{loan['payment_id']}", {"status": "overdue"})
     assert gulf.call("GET", "/summary")["approved_ready_count"] == 1
     assert gulf.call("POST", "/reminders/send", {"dry_run": True})["sent"] == 1
+
+
+def _overdue(days_late, **extra):
+    today = date.today()
+    return generate_reminder_message({
+        "customer_name": "Ayesha Khan", "amount": 100.0, "currency": "PKR", "invoice_number": "G-1",
+        "due_date": today - timedelta(days=days_late), "reminder_type": "overdue", **extra})
+
+
+def test_wording_turns_firm_only_after_a_week_late():
+    assert "earliest convenience" in _overdue(1)
+    assert "earliest convenience" in _overdue(7)
+    assert "still unpaid" in _overdue(8) and "earliest convenience" not in _overdue(8)
+
+
+@pytest.mark.parametrize("status,firm", [("pending", True), ("failed", True), ("approved", False), ("sent", False)])
+def test_an_approved_message_does_not_change_later(status, firm):
+    approved = datetime.now() - timedelta(days=5)
+    reminder = Reminder(reminder_type="overdue", status=status, approved_at=approved)
+    payment = Payment(amount=100.0, currency="PKR", invoice_number="G-1", due_date=date.today() - timedelta(days=10))
+    text = message_for(reminder, payment, Customer(full_name="Ayesha Khan"), None)
+    assert ("still unpaid" in text) is firm
+
+
+def test_approving_records_the_day():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    make = sessionmaker(bind=engine)
+    with make() as db:
+        db.add(Reminder(reminder_id=1, customer_id="C", payment_id="P", reminder_type="overdue", status="pending"))
+        db.commit()
+    set_reminder_approval_status(1, "approved", session_factory=make)
+    with make() as db:
+        assert db.get(Reminder, 1).approved_at.date() == date.today()

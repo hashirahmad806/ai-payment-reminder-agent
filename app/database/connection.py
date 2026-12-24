@@ -91,6 +91,8 @@ def ensure_reminder_delivery_columns(target_engine: Engine = engine) -> None:
         alter_statements.append(
             "ALTER TABLE reminders ADD COLUMN failure_reason VARCHAR(500)"
         )
+    if "approved_at" not in existing:
+        alter_statements.append("ALTER TABLE reminders ADD COLUMN approved_at TIMESTAMP")
     if not alter_statements:
         return
     with target_engine.begin() as conn:

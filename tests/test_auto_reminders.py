@@ -5,7 +5,9 @@ from types import SimpleNamespace
 import pytest
 
 from app.database.models import AuditEvent, Company, Customer, Payment, Reminder, SurveyOptOut
+from app.agent.workspace_chat import build_tools
 from app.integrations.whatsapp import GreenAPIClient
+from app.services.survey_service import InboundMessage, record_reply
 from app.services.auto_reminders import is_switched_on_here, run_auto_reminders
 from app.services.reminder_service import AUTO_SENDING, send_approved_reminders
 from tests.test_client_access import Site
@@ -160,3 +162,25 @@ def test_only_the_hosted_server_sends_by_itself(monkeypatch):
     assert is_switched_on_here()
     monkeypatch.setenv("AUTO_REMINDERS", "off")
     assert not is_switched_on_here()
+
+
+def test_stop_from_someone_who_only_had_a_reminder_is_remembered(company):
+    site, headers, company_id = company
+    loan(site, company_id, "Ali", 1)
+    switch_on(site, headers, company_id)
+    run(site, Outbox())
+    record_reply(InboundMessage(message_id="in1", phone="923001234567", text="STOP", kind="textMessage"), site.db)
+    with site.db() as db:
+        assert db.get(SurveyOptOut, "923001234567") is not None
+
+
+def test_the_agent_drafts_but_never_sends(company):
+    site, _, company_id = company
+    loan(site, company_id, "Ali", -3, "overdue")
+    assert "prepare_reminder" not in [t.name for t in build_tools(site.db, company_id)]
+    prepare = {t.name: t for t in build_tools(site.db, company_id, can_draft=True)}["prepare_reminder"]
+    first = prepare.invoke({"name": "ali"})
+    assert first["prepared"] and not first["sent"] and "INV-Ali" in first["message"]
+    assert prepare.invoke({"name": "ali"})["prepared"]
+    assert reminders(site) == {"p-Ali": "pending"}
+    assert not prepare.invoke({"name": "nobody"})["prepared"]

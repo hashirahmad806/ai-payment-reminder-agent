@@ -97,6 +97,7 @@ def build_agent_router(session_factory: Callable[[], Session]) -> APIRouter:
             question=question,
             history=history,
             model=None if own_ai is None else create_llm(own_ai),
+            can_draft=ctx.role in {"owner", "admin", "operator"},
         )
 
         def lines():
