@@ -10,7 +10,7 @@ export function Card({ children, className = '' }: CardProps) {
     <section
       className={[
         'bg-[var(--color-surface)] border border-[var(--color-border)]',
-        'rounded-xl shadow-[var(--shadow-card)]',
+        'min-w-0 rounded-2xl shadow-[var(--shadow-card)]',
         className,
       ].join(' ')}
     >

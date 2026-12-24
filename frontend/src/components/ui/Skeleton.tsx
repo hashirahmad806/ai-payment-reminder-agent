@@ -1,8 +1,11 @@
+import type { CSSProperties } from 'react'
+
 interface SkeletonProps {
   className?: string
+  style?: CSSProperties
 }
 
-export function SkeletonBlock({ className = '' }: SkeletonProps) {
+export function SkeletonBlock({ className = '', style }: SkeletonProps) {
   return (
     <div
       className={[
@@ -10,6 +13,7 @@ export function SkeletonBlock({ className = '' }: SkeletonProps) {
         className,
       ].join(' ')}
       aria-hidden="true"
+      style={style}
     />
   )
 }

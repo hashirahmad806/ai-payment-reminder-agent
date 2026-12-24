@@ -1,3 +1,4 @@
+﻿"""Database engine/session setup and lightweight migrations."""
 import os
 from pathlib import Path
 
@@ -55,6 +56,13 @@ SessionLocal = sessionmaker(
 )
 
 
+def _add_column_if_missing(conn, table: str, column: str, ddl: str) -> None:
+    """Add a column when missing (SQLite-safe additive migration)."""
+    cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+    if column not in cols:
+        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+
+
 def ensure_reminder_delivery_columns(target_engine: Engine = engine) -> None:
     """Safely add delivery-tracking columns to pre-existing reminders tables."""
     inspector = inspect(target_engine)
@@ -88,5 +96,46 @@ def ensure_reminder_delivery_columns(target_engine: Engine = engine) -> None:
             )
 
 
-ensure_reminder_delivery_columns(engine)
+def ensure_company_scope_columns(target_engine: Engine = engine) -> None:
+    """Add nullable company_id columns to legacy business tables if missing."""
+    inspector = inspect(target_engine)
+    tables = set(inspector.get_table_names())
+    statements: list[tuple[str, str, str]] = [
+        ("customers", "company_id", "VARCHAR(40)"),
+        ("payments", "company_id", "VARCHAR(40)"),
+        ("reminders", "company_id", "VARCHAR(40)"),
+    ]
+    if not any(t in tables for t, _, _ in statements):
+        return
+    with target_engine.begin() as conn:
+        dialect = conn.dialect.name
+        for table, column, ddl in statements:
+            if table not in tables:
+                continue
+            if dialect == "sqlite":
+                _add_column_if_missing(conn, table, column, ddl)
+            else:
+                # Best-effort generic additive migration.
+                existing = {col["name"] for col in inspect(conn).get_columns(table)}
+                if column not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+        # Helpful indexes for scoped lookups.
+        if dialect == "sqlite":
+            for stmt in [
+                "CREATE INDEX IF NOT EXISTS ix_customers_company_id ON customers(company_id)",
+                "CREATE INDEX IF NOT EXISTS ix_payments_company_id ON payments(company_id)",
+                "CREATE INDEX IF NOT EXISTS ix_reminders_company_id ON reminders(company_id)",
+            ]:
+                try:
+                    conn.execute(text(stmt))
+                except Exception:
+                    pass
 
+
+def ensure_database_schema(target_engine: Engine = engine) -> None:
+    """Run additive migrations needed by legacy and workspace features."""
+    ensure_reminder_delivery_columns(target_engine)
+    ensure_company_scope_columns(target_engine)
+
+
+ensure_database_schema(engine)

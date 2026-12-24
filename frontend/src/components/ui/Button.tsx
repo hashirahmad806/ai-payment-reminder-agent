@@ -14,19 +14,19 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[var(--color-primary)] text-[var(--color-on-primary)] border border-transparent hover:bg-[var(--color-primary-hover)] shadow-xs',
+    'bg-[var(--color-primary-strong)] text-[var(--color-on-primary)] border border-transparent hover:bg-[var(--color-primary-strong-hover)] shadow-[0_8px_18px_-10px_var(--color-primary)]',
   secondary:
     'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)] hover:border-[var(--color-border-strong)]',
   danger:
-    'bg-[var(--color-danger)] text-white border border-transparent hover:bg-red-700 shadow-xs',
+    'bg-[var(--color-danger)] text-white border border-transparent hover:bg-[var(--color-danger-ink)] shadow-xs',
   ghost:
     'bg-transparent text-[var(--color-ink-secondary)] border border-transparent hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-ink)]',
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-xs gap-1.5 rounded-lg',
-  md: 'h-9.5 px-4 text-sm gap-2 rounded-lg',
-  lg: 'h-11 px-5 text-sm gap-2 rounded-xl',
+  sm: 'min-h-9 px-3.5 text-xs gap-1.5',
+  md: 'min-h-10 px-4.5 text-sm gap-2',
+  lg: 'min-h-11 px-5.5 text-sm gap-2',
 }
 
 export function Button({
@@ -46,7 +46,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={[
-        'inline-flex items-center justify-center font-medium whitespace-nowrap',
+        'inline-flex items-center justify-center rounded-full font-semibold whitespace-nowrap',
         'transition-[background-color,border-color,color,transform,opacity] duration-150 ease-out',
         'active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]',

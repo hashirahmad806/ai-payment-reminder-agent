@@ -52,6 +52,27 @@ def _format_webhook_errors(errors: Any) -> str | None:
     return "; ".join(parts)[:500]
 
 
+def whatsapp_receipts(payload: Any) -> list[tuple[str, str, str | None]]:
+    """List (message id, state, error) for every receipt in a Meta webhook payload."""
+    receipts: list[tuple[str, str, str | None]] = []
+    entries = payload.get("entry") if isinstance(payload, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        changes = entry.get("changes") if isinstance(entry, dict) else None
+        for change in changes if isinstance(changes, list) else []:
+            value = change.get("value") if isinstance(change, dict) else None
+            statuses = value.get("statuses") if isinstance(value, dict) else None
+            for item in statuses if isinstance(statuses, list) else []:
+                if isinstance(item, dict):
+                    receipts.append(
+                        (
+                            str(item.get("id") or "").strip(),
+                            str(item.get("status") or "").strip().lower(),
+                            _format_webhook_errors(item.get("errors")),
+                        )
+                    )
+    return receipts
+
+
 def process_whatsapp_webhook_payload(
     payload: dict[str, Any],
     session_factory: Callable[[], Session] = SessionLocal,

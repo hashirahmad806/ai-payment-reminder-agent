@@ -1,4 +1,4 @@
-from collections.abc import Callable
+﻿from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -12,6 +12,7 @@ def get_payments_needing_reminders(
     today_date: date | None = None,
     upcoming_days: int = 3,
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Classify unpaid (pending/overdue) payments into overdue, due_today, or upcoming."""
     if upcoming_days < 0:
@@ -21,13 +22,14 @@ def get_payments_needing_reminders(
     upcoming_date = today + timedelta(days=upcoming_days)
 
     with session_factory() as session:
-        payments = (
+        query = (
             session.query(Payment, Customer)
             .join(Customer, Payment.customer_id == Customer.customer_id)
             .filter(Payment.status.in_(["pending", "overdue"]))
-            .order_by(Payment.due_date, Payment.payment_id)
-            .all()
         )
+        if company_id is not None:
+            query = query.filter(Payment.company_id == company_id, Customer.company_id == company_id)
+        payments = query.order_by(Payment.due_date, Payment.payment_id).all()
 
         reminders: list[dict[str, Any]] = []
         for payment, customer in payments:
@@ -61,12 +63,14 @@ def create_reminder_records(
     upcoming_days: int = 3,
     verbose: bool = True,
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> dict[str, int]:
     """Create pending reminder rows for eligible unpaid payments without duplicating."""
     reminders = get_payments_needing_reminders(
         today_date=today_date,
         upcoming_days=upcoming_days,
         session_factory=session_factory,
+        company_id=company_id,
     )
 
     with session_factory() as session:
@@ -75,14 +79,13 @@ def create_reminder_records(
             skipped_count = 0
 
             for item in reminders:
-                existing = (
-                    session.query(Reminder)
-                    .filter_by(
-                        payment_id=item["payment_id"],
-                        reminder_type=item["reminder_type"],
-                    )
-                    .first()
+                existing_q = session.query(Reminder).filter_by(
+                    payment_id=item["payment_id"],
+                    reminder_type=item["reminder_type"],
                 )
+                if company_id is not None:
+                    existing_q = existing_q.filter(Reminder.company_id == company_id)
+                existing = existing_q.first()
                 if existing is not None:
                     skipped_count += 1
                     continue
@@ -91,10 +94,14 @@ def create_reminder_records(
                 if payment is None:
                     skipped_count += 1
                     continue
+                if company_id is not None and payment.company_id != company_id:
+                    skipped_count += 1
+                    continue
 
                 reminder = Reminder(
                     customer_id=payment.customer_id,
                     payment_id=payment.payment_id,
+                    company_id=company_id if company_id is not None else payment.company_id,
                     reminder_type=item["reminder_type"],
                     status="pending",
                 )
@@ -120,6 +127,7 @@ def set_reminder_approval_status(
     allow_retry_failed: bool = False,
     allow_retry_unconfirmed: bool = False,
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> dict[str, Any]:
     """Record an explicit human approval or rejection for a pending reminder."""
     normalized = decision.strip().lower()
@@ -128,7 +136,7 @@ def set_reminder_approval_status(
 
     with session_factory() as session:
         reminder = session.get(Reminder, reminder_id)
-        if reminder is None:
+        if reminder is None or (company_id is not None and reminder.company_id != company_id):
             raise ValueError(f"Reminder ID {reminder_id} was not found.")
 
         allowed_source_statuses = {"pending"}
@@ -171,4 +179,3 @@ if __name__ == "__main__":
     for reminder in results:
         print(reminder)
     print("\nTotal reminders:", len(results))
-
