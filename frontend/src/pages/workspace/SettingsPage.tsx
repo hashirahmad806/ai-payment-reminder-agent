@@ -1,5 +1,6 @@
 import { Copy } from '@phosphor-icons/react'
 import { useCallback, useState, type FormEvent } from 'react'
+import { AiConnection, WhatsAppConnection } from '../../components/workspace/ConnectionCards'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { PageHeader, WorkspaceErrorState, WorkspaceSkeletonRows } from '../../components/workspace/WorkspaceStates'
@@ -8,18 +9,7 @@ import { signUpLink } from '../../lib/signUpLink'
 import { errorText, useAsyncData } from '../../lib/useAsyncData'
 import { workspaceApi } from '../../lib/workspaceApi'
 import { useAuth } from '../../state/AuthContext'
-import type { IntegrationState, InvitationResponse, WorkspaceSummary } from '../../types/workspace'
-
-const STATE_LABEL: Record<IntegrationState, string> = {
-  connected: 'Connected',
-  not_configured: 'Not set up',
-  needs_attention: 'Needs attention',
-}
-const STATE_DOT: Record<IntegrationState, string> = {
-  connected: 'bg-[var(--color-primary)]',
-  not_configured: 'bg-[var(--color-ink-subtle)]',
-  needs_attention: 'bg-[var(--color-warning)]',
-}
+import type { CompanyConnections, InvitationResponse, WorkspaceSummary } from '../../types/workspace'
 
 export function SettingsPage() {
   const { activeWorkspace } = useAuth()
@@ -31,12 +21,15 @@ function SettingsView({ workspace }: { workspace: WorkspaceSummary }) {
   const { config, can } = useAuth()
   const load = useCallback(async () => {
     const [connections, people] = await Promise.all([
-      workspaceApi.getIntegrations(config, workspace.id),
+      workspaceApi.getConnections(config, workspace.id),
       workspaceApi.listMembers(config, workspace.id),
     ])
-    return { integrations: connections.integrations, members: people.members }
+    return { connections, members: people.members }
   }, [config, workspace.id])
-  const { data, error, reload } = useAsyncData(load, 'Unable to load settings.')
+  const { data: loaded, error, reload } = useAsyncData(load, 'Unable to load settings.')
+  // A save answers with the new state, so it can be shown without loading the page again.
+  const [saved, setSaved] = useState<CompanyConnections | null>(null)
+  const data = loaded ? { ...loaded, connections: saved ?? loaded.connections } : null
 
   return (
     <>
@@ -47,24 +40,16 @@ function SettingsView({ workspace }: { workspace: WorkspaceSummary }) {
         <Card><WorkspaceSkeletonRows /></Card>
       ) : (
         <div className="ws-grid-2 items-start">
-          <Card className="ws-overview-panel">
-            <h2 className="ws-section-title">Connections</h2>
-            <p className="ws-section-sub">Status reported by your PayPulse server. Keys are set by its administrator.</p>
-            <ul className="mt-4">
-              {data.integrations.map((item) => (
-                <li key={item.key} className="ws-audit-row justify-between">
-                  <span className="min-w-0">
-                    <strong className="text-sm">{item.label}</strong>
-                    <span className="mt-0.5 block text-sm text-[var(--color-ink-muted)]">{item.detail}</span>
-                  </span>
-                  <span className="status-pill status-neutral h-fit shrink-0">
-                    <span className={`h-1.5 w-1.5 rounded-full ${STATE_DOT[item.state]}`} />
-                    {STATE_LABEL[item.state]}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <div className="ws-overview-stack">
+            {data.connections.storage_warning ? (
+              <p role="alert" className="ws-inline-warn">
+                This server keeps its data in a temporary file, which is erased on every restart or update. Set DATABASE_URL
+                to a permanent PostgreSQL database before relying on saved chats, borrowers or keys.
+              </p>
+            ) : null}
+            <AiConnection workspaceId={workspace.id} connections={data.connections} onChange={setSaved} />
+            <WhatsAppConnection workspaceId={workspace.id} connections={data.connections} onChange={setSaved} />
+          </div>
 
           <div className="ws-overview-stack">
             <Card className="ws-overview-panel">

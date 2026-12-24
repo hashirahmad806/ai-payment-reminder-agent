@@ -313,7 +313,9 @@ function PublicFooter() {
         <ul className="foot-rules" aria-label="Safety rules">
           {SAFETY.map((rule) => <li key={rule}><Check size={15} weight="bold" aria-hidden="true" /> {rule}</li>)}
         </ul>
-        <span className="foot-wordmark" aria-hidden="true">PayPulse</span>
+        <Reveal className="foot-wordmark-band">
+          <span className="foot-wordmark" aria-hidden="true">PayPulse</span>
+        </Reveal>
         <p className="foot-legal">© {YEAR} PayPulse</p>
       </div>
     </footer>

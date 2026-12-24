@@ -19,6 +19,7 @@ from app.config.settings import (
 )
 from app.database.models import BorrowerSurvey, Customer, Payment, SurveyOptOut, SurveyReply
 from app.integrations.whatsapp import get_active_whatsapp_client
+from app.services.connections import companies_with_own_whatsapp
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.services.whatsapp_diagnostics import format_meta_blocker_summary
 
@@ -246,21 +247,34 @@ def mark_handled(db: Session, company_id: str, survey_id: int) -> BorrowerSurvey
 # --- Sending ---------------------------------------------------------------
 
 
+def _is_own(client: Any) -> bool:
+    """Whether this is a company's own account. Reading it never calls into the client."""
+    return bool(getattr(client, "__dict__", {}).get("company_owned"))
+
+
+def _template_for(client: Any) -> tuple[str, str]:
+    """A company's own account has its own approved template; the server's belongs to the owner."""
+    return client.survey_template if _is_own(client) else get_survey_template()
+
+
 def survey_readiness(client: Any = None) -> dict[str, Any]:
     """What still has to be set up before surveys can be sent and answered."""
     provider = getattr(client, "provider_name", None) or get_whatsapp_provider()
+    own = _is_own(client)
     problems: list[str] = []
     if provider == "green_api":
-        settings = get_green_api_settings(require_configured=False)
+        settings = client.settings if own else get_green_api_settings(require_configured=False)
         secret = settings.webhook_token.get_secret_value().strip()
         secret_name = "GREEN_API_WEBHOOK_TOKEN"
     else:
-        settings = get_whatsapp_settings(require_configured=False)
+        settings = client.settings if own else get_whatsapp_settings(require_configured=False)
         secret = settings.app_secret.get_secret_value().strip()
         secret_name = "WHATSAPP_APP_SECRET"
-        if not get_survey_template()[0]:
+        if not _template_for(client)[0]:
             problems.append(
-                "Get the survey template approved by Meta, then set WHATSAPP_SURVEY_TEMPLATE_NAME."
+                "Get the survey template approved by Meta, then add its name in Company settings."
+                if own
+                else "Get the survey template approved by Meta, then set WHATSAPP_SURVEY_TEMPLATE_NAME."
             )
     if client is None and not settings.is_configured:
         problems.insert(0, "Connect a WhatsApp provider on the server.")
@@ -281,6 +295,7 @@ def _check_sendable(db: Session, survey: BorrowerSurvey) -> str:
         db.query(BorrowerSurvey.survey_id)
         .filter(
             BorrowerSurvey.recipient_phone == phone,
+            _same_number(db, BorrowerSurvey.company_id, survey.company_id if survey.company_id in companies_with_own_whatsapp(db) else None),
             BorrowerSurvey.survey_id != survey.survey_id,
             BorrowerSurvey.status.in_(("sending", *AWAITING_REPLY)),
             BorrowerSurvey.sent_at > _now() - timedelta(days=OPEN_SURVEY_DAYS),
@@ -346,7 +361,7 @@ def send_survey(
         if readiness["provider"] == "green_api":
             result = active.send_text_message(recipient_phone=phone, body=survey.message)
         else:
-            template, language = get_survey_template()
+            template, language = _template_for(active)
             result = active.send_template_message(
                 recipient_phone=phone,
                 template_name=template,
@@ -446,7 +461,10 @@ def _dicts(value: Any, key: str) -> list[dict[str, Any]]:
 
 
 def record_reply(
-    message: InboundMessage, session_factory: Callable[[], Session], today: date | None = None
+    message: InboundMessage,
+    session_factory: Callable[[], Session],
+    today: date | None = None,
+    company_id: str | None = None,
 ) -> int | None:
     """Store a borrower's reply. Returns the survey id when the follow-up must be sent."""
     text = (message.text or "").strip()
@@ -457,6 +475,7 @@ def record_reply(
         surveys = db.query(BorrowerSurvey).filter(
             BorrowerSurvey.recipient_phone == message.phone,
             BorrowerSurvey.whatsapp_message_id.is_not(None),
+            _same_number(db, BorrowerSurvey.company_id, company_id),
         )
         stopping = is_stop(text)
         if stopping and surveys.first() is not None and db.get(SurveyOptOut, message.phone) is None:
@@ -500,23 +519,34 @@ def record_reply(
         return survey.survey_id if survey is not None and ask_date else None
 
 
+def _same_number(db: Session, column: Any, company_id: str | None) -> Any:
+    """Rows reachable through one WhatsApp number: a company's own, or (None) the server's."""
+    if company_id is not None:
+        return column == company_id
+    return column.not_in(companies_with_own_whatsapp(db))
+
+
 def process_inbound(
-    messages: list[InboundMessage], session_factory: Callable[[], Session]
+    messages: list[InboundMessage], session_factory: Callable[[], Session], company_id: str | None = None
 ) -> list[int]:
     """Record replies and return the surveys that need the follow-up question."""
-    followups = (record_reply(message, session_factory) for message in messages)
+    followups = (record_reply(message, session_factory, company_id=company_id) for message in messages)
     return [survey_id for survey_id in followups if survey_id is not None]
 
 
 def apply_delivery_status(
-    message_id: str, state: str, reason: str | None, session_factory: Callable[[], Session]
+    message_id: str,
+    state: str,
+    reason: str | None,
+    session_factory: Callable[[], Session],
+    company_id: str | None = None,
 ) -> None:
     """Update a survey from a provider receipt."""
     if not message_id or not state:
         return
     with session_factory() as db:
         survey = db.query(BorrowerSurvey).filter_by(whatsapp_message_id=message_id).first()
-        if survey is None:
+        if survey is None or (company_id is not None and survey.company_id != company_id):
             return
         survey.delivery_status = state
         if state in {"failed", "noaccount", "notingroup"} and survey.status == "sent":

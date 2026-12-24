@@ -252,6 +252,19 @@ def get_llm_settings(require_configured: bool = True) -> LLMSettings:
     return settings
 
 
+def get_vision_max_tokens() -> int:
+    """Longest reply asked of the photo model. Groq's free plan refuses more than 1000 a minute."""
+    raw = os.getenv("VISION_MAX_TOKENS", "").strip()
+    return int(raw) if raw.isdigit() and int(raw) > 0 else 1000
+
+
+def get_vision_model(provider: str) -> str:
+    """Model that reads photos of borrower lists. It uses the same key as the chat model."""
+    load_dotenv(ENV_PATH, override=False)
+    default = "qwen/qwen3.8-27b" if provider == "groq" else "gpt-4o-mini"
+    return os.getenv("VISION_MODEL", "").strip() or default
+
+
 def get_platform_owner_emails() -> set[str]:
     """Emails that run this website. Set on the server only; empty means nobody is the owner."""
     load_dotenv(ENV_PATH, override=False)

@@ -141,6 +141,26 @@ class PaymentCreateRequest(BaseModel):
     status: Literal["pending", "paid", "overdue"] = "pending"
 
 
+class ImportRow(BaseModel):
+    """One borrower line as a person wrote it. The importer checks every value."""
+
+    full_name: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=200)
+    email: str = Field(default="", max_length=200)
+    amount: str = Field(default="", max_length=200)
+    due_date: str = Field(default="", max_length=200)
+    invoice_number: str = Field(default="", max_length=200)
+    status: str = Field(default="", max_length=200)
+
+
+class ImportRowsRequest(BaseModel):
+    """Rows to check, or to save once a person has reviewed them."""
+
+    rows: list[ImportRow] = Field(min_length=1, max_length=500)
+    source: Literal["file", "photo", "form"] = "form"
+    reviewer_confirmed: bool = False
+
+
 class PaymentStatusPatchRequest(BaseModel):
     """Patch tenant payment status."""
 

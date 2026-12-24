@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   listReminders: vi.fn(),
   getDue: vi.fn(),
   createDrafts: vi.fn(),
-  getIntegrations: vi.fn(),
+  getConnections: vi.fn(),
   listMembers: vi.fn(),
   createInvitation: vi.fn(),
   can: vi.fn(),
@@ -76,7 +76,14 @@ it('due queue gives a read-only member no way to create drafts', async () => {
 })
 
 it('settings lets only an owner invite another owner, and shows the link', async () => {
-  mocks.getIntegrations.mockResolvedValue({ integrations: [] })
+  mocks.getConnections.mockResolvedValue({
+    can_change: true,
+    can_store_keys: true,
+    storage_warning: false,
+    ai_providers: [{ key: 'openai', label: 'OpenAI', model: 'gpt-6-luna' }],
+    ai: { own: null, built_in: true },
+    whatsapp: { own: null, built_in: false, webhook: null },
+  })
   mocks.listMembers.mockResolvedValue({ members: [] })
   mocks.can.mockImplementation((permission: string) => permission !== 'owner')
   mocks.createInvitation.mockResolvedValue({ email: 'new@example.test', invite_token: 'code-123', expires_at: '2027-01-01' })

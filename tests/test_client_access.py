@@ -125,6 +125,8 @@ def test_every_address_outside_a_workspace_is_public_on_purpose_or_protected(sit
     public = {
         "/", "/health", "/openapi.json", "/auth/providers", "/auth/register", "/auth/login",
         "/auth/google", "/auth/activation", "/webhooks/whatsapp", "/webhooks/green-api",
+        # Checked with that company's own secret; see test_connections.py.
+        "/webhooks/company/{company_id}/whatsapp", "/webhooks/company/{company_id}/green-api",
     }
     for path, methods in site.app.openapi()["paths"].items():
         if path in public:

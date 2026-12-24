@@ -3,10 +3,12 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal, ensure_database_schema
 from app.database.models import Company, Customer, Payment, Reminder
+from app.services.connections import companies_off_platform_whatsapp
 from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient, get_active_whatsapp_client
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.schemas.reminder import ReminderDispatchSummary
@@ -151,6 +153,9 @@ def send_approved_reminders(
                 Payment.company_id == company_id,
                 Customer.company_id == company_id,
             )
+        else:
+            elsewhere = companies_off_platform_whatsapp(session)
+            query = query.filter(or_(Reminder.company_id.is_(None), Reminder.company_id.not_in(elsewhere)))
         if reminder_id is not None:
             query = query.filter(Reminder.reminder_id == reminder_id)
 

@@ -20,6 +20,10 @@ def create_llm(
         "api_key": resolved.api_key,
         "temperature": resolved.temperature if temperature is None else temperature,
     }
+    if resolved.provider == "openai" and kwargs["model"].startswith("gpt-6"):
+        # Chat Completions allows tools on these only without reasoning, and they take no temperature.
+        kwargs["reasoning_effort"] = "none"
+        del kwargs["temperature"]
     if resolved.base_url:
         kwargs["base_url"] = resolved.base_url
 

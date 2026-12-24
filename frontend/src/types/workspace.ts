@@ -140,6 +140,36 @@ export interface WorkspacePayment {
   company_id?: string
 }
 
+/** One line of a borrower list, as text, before and after the server checks it. */
+export interface ImportValues {
+  full_name: string
+  phone: string
+  email: string
+  amount: string
+  due_date: string
+  invoice_number: string
+  status: string
+}
+
+export interface ImportedRow extends ImportValues {
+  has_loan: boolean
+  known_borrower: boolean
+  problems: Partial<Record<keyof ImportValues, string>>
+}
+
+export interface ImportReadResult {
+  source: 'file' | 'photo'
+  notes: string[]
+  rows: ImportedRow[]
+}
+
+export interface ImportSaveResult {
+  saved: boolean
+  rows: ImportedRow[]
+  borrowers_added: number
+  loans_added: number
+}
+
 export interface WorkspaceDuePayment {
   payment_id: string
   customer_id: string
@@ -290,8 +320,47 @@ export interface WorkspaceAgentReference {
   pending_reminder_id: number | null
 }
 
-export interface WorkspaceAgentResponse {
-  reply: string
-  context?: { borrowers: number; payments: number; reminders: number; surveys?: number }
-  references?: WorkspaceAgentReference[]
+export interface AgentConversation {
+  id: string
+  title: string
+  updated_at: string
+}
+
+export interface AgentStep {
+  id?: string
+  label: string
+  done?: boolean
+}
+
+export interface AgentMessage {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  status: 'working' | 'done' | 'failed'
+  steps: AgentStep[]
+  references: WorkspaceAgentReference[]
+}
+
+export type AgentStreamEvent =
+  | { type: 'start'; conversation: AgentConversation; question: AgentMessage; answer: AgentMessage }
+  | { type: 'step'; id: string; label: string; done: boolean }
+  | { type: 'token'; text: string }
+  | { type: 'reset' }
+  | { type: 'done'; message: AgentMessage }
+
+/** A company's own AI key and WhatsApp account. Saved secrets are never sent back. */
+export interface CompanyConnections {
+  can_change: boolean
+  can_store_keys: boolean
+  storage_warning: boolean
+  ai_providers: { key: string; label: string; model: string }[]
+  ai: {
+    own: { provider: string; label: string; model: string; hint: string | null } | null
+    built_in: boolean
+  }
+  whatsapp: {
+    own: { provider: string; label: string; hint: string | null } | null
+    built_in: boolean
+    webhook: { url: string; token: string } | null
+  }
 }

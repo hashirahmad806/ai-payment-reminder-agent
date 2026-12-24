@@ -121,6 +121,13 @@ def _customer_out(customer: Customer) -> dict[str, Any]:
     }
 
 
+def _loan_status(payment: Payment) -> str:
+    """An unpaid loan is overdue from the day after its return date, whatever was saved with it."""
+    if payment.status == "paid":
+        return "paid"
+    return "overdue" if payment.due_date < date.today() else "pending"
+
+
 def _payment_out(payment: Payment, customer: Customer | None = None) -> dict[str, Any]:
     return {
         "payment_id": payment.payment_id,
@@ -131,7 +138,7 @@ def _payment_out(payment: Payment, customer: Customer | None = None) -> dict[str
         "amount": payment.amount,
         "currency": payment.currency,
         "due_date": str(payment.due_date),
-        "status": payment.status,
+        "status": _loan_status(payment),
         "paid_date": str(payment.paid_date) if payment.paid_date else None,
         "company_id": payment.company_id,
     }
@@ -153,7 +160,7 @@ def _reminder_out(reminder: Reminder, payment: Payment, customer: Customer, lend
         "amount": payment.amount,
         "currency": payment.currency,
         "due_date": str(payment.due_date),
-        "payment_status": payment.status,
+        "payment_status": _loan_status(payment),
         "reminder_type": reminder.reminder_type,
         "status": reminder.status,
         "sent_at": reminder.sent_at.isoformat() if reminder.sent_at else None,
@@ -244,7 +251,11 @@ def list_payments(db: Session, company_id: str, status_filter: str | None = None
     if normalized != "all":
         if normalized not in {"pending", "paid", "overdue"}:
             raise HTTPException(status_code=400, detail="Invalid status filter.")
-        q = q.filter(Payment.status == normalized)
+        if normalized == "paid":
+            q = q.filter(Payment.status == "paid")
+        else:
+            late = Payment.due_date < date.today()
+            q = q.filter(Payment.status != "paid", late if normalized == "overdue" else ~late)
     rows = q.order_by(Payment.due_date.asc(), Payment.payment_id.asc()).all()
     return [_payment_out(p, c) for p, c in rows]
 
@@ -367,7 +378,7 @@ def get_workspace_summary(db: Session, company_id: str) -> dict[str, Any]:
     ) or 0.0
     overdue_exposure = (
         db.query(func.coalesce(func.sum(Payment.amount), 0.0))
-        .filter(Payment.company_id == company_id, Payment.status == "overdue")
+        .filter(Payment.company_id == company_id, Payment.status != "paid", Payment.due_date < date.today())
         .scalar()
     ) or 0.0
     borrowers_count = db.query(func.count(Customer.customer_id)).filter(Customer.company_id == company_id).scalar() or 0
