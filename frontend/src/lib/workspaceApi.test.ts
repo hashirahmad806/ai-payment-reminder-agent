@@ -83,22 +83,28 @@ describe('workspaceApi', () => {
     expect(JSON.parse(String(init.body))).toEqual({ dry_run: true })
   })
 
-  it('routes agent chat through the selected workspace only', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ reply: 'Scoped answer' }))
-
-    await workspaceApi.chat(config, 'company-7', {
-      instruction: 'Summarise overdue invoices',
-      history: [],
-      thread_id: 'thread-1',
+  it('reads a streamed answer line by line, even when a line is split', async () => {
+    const chunks = ['{"type":"token","te', 'xt":"Hi"}\n{"type":"done","message":{}}\n']
+    const body = new ReadableStream({
+      start(controller) {
+        chunks.forEach((chunk) => controller.enqueue(new TextEncoder().encode(chunk)))
+        controller.close()
+      },
     })
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(body))
+    const seen: string[] = []
+
+    await workspaceApi.askAgent(config, 'company-7', { question: 'Who is late?' }, (event) => seen.push(event.type))
 
     const [url, init] = lastRequest()
     expect(url).toBe('https://api.example.test/workspaces/company-7/agent/chat')
-    expect(JSON.parse(String(init.body))).toEqual({
-      instruction: 'Summarise overdue invoices',
-      history: [],
-      thread_id: 'thread-1',
-    })
+    expect(JSON.parse(String(init.body))).toEqual({ question: 'Who is late?' })
+    expect(seen).toEqual(['token', 'done'])
+  })
+
+  it('says so when a streamed answer stops early', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{"type":"token","text":"Hi"}\n'))
+    await expect(workspaceApi.askAgent(config, 'company-7', { question: 'x' }, () => {})).rejects.toThrow(/connection dropped/i)
   })
 
   it('surfaces backend error detail as a typed ApiError', async () => {

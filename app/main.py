@@ -52,6 +52,7 @@ from app.services.survey_service import (
     process_inbound,
     send_followup,
 )
+from app.services.connections import ConnectionProblem, build_whatsapp_client, get_connection
 from app.services.webhook_service import (
     process_green_api_webhook_payload,
     process_whatsapp_webhook_payload,
@@ -715,6 +716,74 @@ def create_app(
             )
         if expected_token:
             read_survey_replies(green_api_inbound(payload), background)
+        return {"status": "ok", **result}
+
+    # A company with its own number has its own webhook address, checked with its own secret.
+    def company_account(company_id: str, provider: str) -> Any:
+        with session_factory() as db:
+            row = get_connection(db, company_id, "whatsapp")
+            if row is None or row.provider != provider:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown webhook.")
+            try:
+                return build_whatsapp_client(row)
+            except ConnectionProblem as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    def company_replies(company_id: str, client: Any, messages: list, background: BackgroundTasks) -> None:
+        for survey_id in process_inbound(messages, session_factory, company_id=company_id):
+            background.add_task(send_followup, survey_id, session_factory, client)
+
+    async def webhook_json(request: Request) -> Any:
+        raw = await request.body()
+        try:
+            return json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON webhook payload.") from exc
+
+    @fastapi_app.get("/webhooks/company/{company_id}/whatsapp", tags=["Webhooks"])
+    def verify_company_webhook(
+        company_id: str,
+        hub_mode: str = Query(default="", alias="hub.mode"),
+        hub_verify_token: str = Query(default="", alias="hub.verify_token"),
+        hub_challenge: str = Query(default="", alias="hub.challenge"),
+    ) -> PlainTextResponse:
+        expected = company_account(company_id, "meta").settings.webhook_verify_token
+        if hub_mode != "subscribe" or not hmac.compare_digest(hub_verify_token.encode(), expected.encode()):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook verification token.")
+        return PlainTextResponse(content=hub_challenge)
+
+    @fastapi_app.post("/webhooks/company/{company_id}/whatsapp", tags=["Webhooks"])
+    async def receive_company_meta(company_id: str, request: Request, background: BackgroundTasks) -> dict[str, Any]:
+        client = company_account(company_id, "meta")
+        secret = client.settings.app_secret.get_secret_value()
+        if not verify_webhook_signature(await request.body(), request.headers.get("X-Hub-Signature-256"), secret):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid X-Hub-Signature-256 signature.")
+        payload = await webhook_json(request)
+        result = process_whatsapp_webhook_payload(payload, session_factory=session_factory, company_id=company_id)
+        for message_id, state, reason in whatsapp_receipts(payload):
+            apply_delivery_status(message_id, state, reason, session_factory, company_id=company_id)
+        company_replies(company_id, client, meta_inbound(payload), background)
+        return {"status": "ok", **result}
+
+    @fastapi_app.post("/webhooks/company/{company_id}/green-api", tags=["Webhooks"])
+    async def receive_company_green_api(company_id: str, request: Request, background: BackgroundTasks) -> dict[str, Any]:
+        client = company_account(company_id, "green_api")
+        expected = client.settings.webhook_token.get_secret_value()
+        header = (request.headers.get("Authorization") or "").strip()
+        provided = header[7:].strip() if header.lower().startswith("bearer ") else header
+        if not provided or not hmac.compare_digest(provided.encode(), expected.encode()):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid Green-API webhook authorization token.")
+        payload = await webhook_json(request)
+        result = process_green_api_webhook_payload(payload, session_factory=session_factory, company_id=company_id)
+        if isinstance(payload, dict) and payload.get("typeWebhook") == "outgoingMessageStatus":
+            apply_delivery_status(
+                str(payload.get("idMessage") or ""),
+                str(payload.get("status") or "").lower(),
+                None,
+                session_factory,
+                company_id=company_id,
+            )
+        company_replies(company_id, client, green_api_inbound(payload), background)
         return {"status": "ok", **result}
 
     # Workspace dependencies resolve their database session from app.state.

@@ -76,6 +76,7 @@ def whatsapp_receipts(payload: Any) -> list[tuple[str, str, str | None]]:
 def process_whatsapp_webhook_payload(
     payload: dict[str, Any],
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> dict[str, int]:
     """Update reminder delivery status and failures from Meta Cloud API webhook callbacks."""
     processed = 0
@@ -116,7 +117,7 @@ def process_whatsapp_webhook_payload(
                         .filter(Reminder.whatsapp_message_id == message_id)
                         .first()
                     )
-                    if reminder is None:
+                    if reminder is None or (company_id is not None and reminder.company_id != company_id):
                         continue
 
                     reminder.delivery_status = delivery_state
@@ -145,6 +146,7 @@ def process_whatsapp_webhook_payload(
 def process_green_api_webhook_payload(
     payload: dict[str, Any],
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> dict[str, int]:
     """Update reminder delivery status and failures from Green-API outgoing webhooks."""
     if not isinstance(payload, dict):
@@ -170,7 +172,7 @@ def process_green_api_webhook_payload(
             .filter(Reminder.whatsapp_message_id == message_id)
             .first()
         )
-        if reminder is not None:
+        if reminder is not None and (company_id is None or reminder.company_id == company_id):
             reminder.delivery_status = delivery_state
             if delivery_state in {"failed", "noaccount", "notingroup"}:
                 reminder.status = "failed"

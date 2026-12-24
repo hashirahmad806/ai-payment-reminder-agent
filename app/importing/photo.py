@@ -12,7 +12,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
-from app.config.settings import get_llm_settings, get_vision_max_tokens, get_vision_model
+from app.config.settings import LLMSettings, get_llm_settings, get_vision_max_tokens, get_vision_model
 from app.importing.files import FIELDS, MAX_ROWS, ImportProblem, finish_rows
 
 logger = logging.getLogger(__name__)
@@ -67,16 +67,18 @@ def photo_type(data: bytes) -> str | None:
     return None
 
 
-def ask_model(data_url: str) -> str:
+def ask_model(data_url: str, own: LLMSettings | None = None) -> str:
     try:
-        settings = get_llm_settings(require_configured=True)
+        settings = own or get_llm_settings(require_configured=True)
     except ValueError as exc:
         raise PhotoUnavailable("Reading photos is not switched on yet. Use an Excel file for now.") from exc
+    # A company's OpenAI or Gemini model reads pictures itself; Groq needs a separate vision model.
+    vision = own.model if own and own.provider != "groq" else get_vision_model(settings.provider)
     model = ChatOpenAI(
         api_key=settings.api_key,
         base_url=settings.base_url,
-        model=get_vision_model(settings.provider),
-        temperature=0,
+        model=vision,
+        temperature=None if settings.provider == "openai" and own else 0,
         max_tokens=get_vision_max_tokens(),
         timeout=60,
         max_retries=1,
@@ -114,13 +116,14 @@ def _row(item: Any) -> dict[str, str]:
     return {field: str(values.get(field) or "").strip()[:200] for field in FIELDS}
 
 
-def read_photo(data: bytes) -> dict[str, Any]:
+def read_photo(data: bytes, own: LLMSettings | None = None) -> dict[str, Any]:
     if len(data) > MAX_PHOTO_BYTES:
         raise ImportProblem("This photo is larger than 4 MB. Take it again a little further away.")
     kind = photo_type(data)
     if kind is None:
         raise ImportProblem("Use a JPG, PNG or WebP photo.")
-    reply = ask_model(f"data:{kind};base64,{base64.b64encode(data).decode()}")
+    url = f"data:{kind};base64,{base64.b64encode(data).decode()}"
+    reply = ask_model(url) if own is None else ask_model(url, own)
     try:
         found = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])["rows"]
         rows = [_row(item) for item in found]

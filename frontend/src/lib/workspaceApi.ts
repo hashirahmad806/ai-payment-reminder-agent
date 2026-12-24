@@ -18,13 +18,16 @@ import type {
   ProvidersResponse,
   RegisterPayload,
   SessionResponse,
-  WorkspaceAgentResponse,
+  AgentConversation,
+  AgentMessage,
+  AgentStreamEvent,
   WorkspaceCreateResponse,
   WorkspaceCustomer,
   WorkspaceDetail,
   WorkspaceDetailResponse,
   WorkspaceDispatchSummary,
   WorkspaceDuePayment,
+  CompanyConnections,
   WorkspaceIntegration,
   WorkspaceListResponse,
   WorkspacePayment,
@@ -68,6 +71,58 @@ export function onSessionEnded(callback: (token: string) => void): () => void {
 export function onWorkspaceChange(callback: () => void): () => void {
   window.addEventListener(CHANGE_EVENT, callback)
   return () => window.removeEventListener(CHANGE_EVENT, callback)
+}
+
+function signOutIfRejected(config: WorkspaceApiConfig, status: number, detail: string) {
+  // The shared access key also answers 401, but that does not end a person's session.
+  if (status === 401 && config.token && !detail.includes('X-API-Key')) {
+    window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: config.token }))
+  }
+}
+
+/** Reads a reply that arrives one JSON line at a time and ends with a 'done' line. */
+async function streamRequest(
+  config: WorkspaceApiConfig,
+  path: string,
+  payload: unknown,
+  onEvent: (event: AgentStreamEvent) => void,
+): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  if (config.token) headers.set('Authorization', `Bearer ${config.token}`)
+  const lost = 'The connection dropped. The answer is still being written on the server.'
+  let finished = false
+  try {
+    const response = await fetch(resolveUrl(config, path), { method: 'POST', headers, body: JSON.stringify(payload) })
+    if (!response.ok || !response.body) {
+      const body = (await response.json().catch(() => null)) as { detail?: unknown } | null
+      const detail =
+        (typeof body?.detail === 'string' && body.detail) ||
+        invalidField(body?.detail) ||
+        `Request failed with status ${response.status}`
+      signOutIfRejected(config, response.status, detail)
+      throw new ApiError(response.status, detail)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let waiting = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      waiting += decoder.decode(value, { stream: !done })
+      const lines = waiting.split('\n')
+      waiting = lines.pop() ?? ''
+      for (const line of lines) {
+        if (!line.trim()) continue
+        const event = JSON.parse(line) as AgentStreamEvent
+        finished = finished || event.type === 'done'
+        onEvent(event)
+      }
+      if (done) break
+    }
+  } catch (caught) {
+    if (caught instanceof ApiError) throw caught
+    throw new ApiError(0, lost)
+  }
+  if (!finished) throw new ApiError(0, lost)
 }
 
 export async function workspaceRequest<T>(
@@ -122,10 +177,7 @@ export async function workspaceRequest<T>(
       invalidField(body?.detail) ||
       response.statusText ||
       `Request failed with status ${response.status}`
-    // The shared access key also answers 401, but that does not end a person's session.
-    if (response.status === 401 && config.token && !detail.includes('X-API-Key')) {
-      window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: config.token }))
-    }
+    signOutIfRejected(config, response.status, detail)
     throw new ApiError(response.status, detail)
   }
 
@@ -564,6 +616,36 @@ export const workspaceApi = {
     })
   },
 
+  getConnections(config: WorkspaceApiConfig, companyId: string): Promise<CompanyConnections> {
+    return workspaceRequest<CompanyConnections>(config, url(companyId, '/connections'))
+  },
+
+  saveAiConnection(
+    config: WorkspaceApiConfig,
+    companyId: string,
+    body: { provider: string; api_key: string; model: string },
+  ): Promise<CompanyConnections> {
+    return workspaceRequest<CompanyConnections>(config, url(companyId, '/connections/ai'), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    })
+  },
+
+  saveWhatsAppConnection(
+    config: WorkspaceApiConfig,
+    companyId: string,
+    body: { provider: string; fields: Record<string, string> },
+  ): Promise<CompanyConnections> {
+    return workspaceRequest<CompanyConnections>(config, url(companyId, '/connections/whatsapp'), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    })
+  },
+
+  removeConnection(config: WorkspaceApiConfig, companyId: string, kind: 'ai' | 'whatsapp'): Promise<CompanyConnections> {
+    return workspaceRequest<CompanyConnections>(config, url(companyId, `/connections/${kind}`), { method: 'DELETE' })
+  },
+
   async getIntegrations(
     config: WorkspaceApiConfig,
     companyId: string,
@@ -595,18 +677,30 @@ export const workspaceApi = {
     return workspaceRequest<WorkspaceWhatsAppStatus>(config, url(companyId, '/whatsapp/status'))
   },
 
-  chat(
+  listConversations(config: WorkspaceApiConfig, companyId: string): Promise<{ conversations: AgentConversation[] }> {
+    return workspaceRequest(config, url(companyId, '/agent/conversations'))
+  },
+
+  getConversation(
     config: WorkspaceApiConfig,
     companyId: string,
-    payload: {
-      instruction: string
-      history?: Array<{ role: string; content: string }>
-      thread_id?: string
-    },
-  ): Promise<WorkspaceAgentResponse> {
-    return workspaceRequest<WorkspaceAgentResponse>(config, url(companyId, '/agent/chat'), {
-      method: 'POST',
-      body: JSON.stringify(payload),
+    conversationId: string,
+  ): Promise<{ conversation: AgentConversation; messages: AgentMessage[] }> {
+    return workspaceRequest(config, url(companyId, `/agent/conversations/${encodeURIComponent(conversationId)}`))
+  },
+
+  deleteConversation(config: WorkspaceApiConfig, companyId: string, conversationId: string): Promise<unknown> {
+    return workspaceRequest(config, url(companyId, `/agent/conversations/${encodeURIComponent(conversationId)}`), {
+      method: 'DELETE',
     })
+  },
+
+  askAgent(
+    config: WorkspaceApiConfig,
+    companyId: string,
+    payload: { question: string; conversation_id?: string },
+    onEvent: (event: AgentStreamEvent) => void,
+  ): Promise<void> {
+    return streamRequest(config, url(companyId, '/agent/chat'), payload, onEvent)
   },
 }

@@ -320,8 +320,47 @@ export interface WorkspaceAgentReference {
   pending_reminder_id: number | null
 }
 
-export interface WorkspaceAgentResponse {
-  reply: string
-  context?: { borrowers: number; payments: number; reminders: number; surveys?: number }
-  references?: WorkspaceAgentReference[]
+export interface AgentConversation {
+  id: string
+  title: string
+  updated_at: string
+}
+
+export interface AgentStep {
+  id?: string
+  label: string
+  done?: boolean
+}
+
+export interface AgentMessage {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  status: 'working' | 'done' | 'failed'
+  steps: AgentStep[]
+  references: WorkspaceAgentReference[]
+}
+
+export type AgentStreamEvent =
+  | { type: 'start'; conversation: AgentConversation; question: AgentMessage; answer: AgentMessage }
+  | { type: 'step'; id: string; label: string; done: boolean }
+  | { type: 'token'; text: string }
+  | { type: 'reset' }
+  | { type: 'done'; message: AgentMessage }
+
+/** A company's own AI key and WhatsApp account. Saved secrets are never sent back. */
+export interface CompanyConnections {
+  can_change: boolean
+  can_store_keys: boolean
+  storage_warning: boolean
+  ai_providers: { key: string; label: string; model: string }[]
+  ai: {
+    own: { provider: string; label: string; model: string; hint: string | null } | null
+    built_in: boolean
+  }
+  whatsapp: {
+    own: { provider: string; label: string; hint: string | null } | null
+    built_in: boolean
+    webhook: { url: string; token: string } | null
+  }
 }

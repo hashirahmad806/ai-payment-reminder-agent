@@ -348,7 +348,7 @@ export function MarkdownMessage({ content, streaming = false }: MarkdownMessageP
           >
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-[11px] font-semibold uppercase tracking-wider text-[var(--color-ink-muted)]">
+                <tr className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-[length:var(--type-xs)] font-semibold uppercase tracking-wider text-[var(--color-ink-muted)]">
                   {block.headers.map((header, hIdx) => {
                     const alignClass =
                       block.alignments[hIdx] === 'right'

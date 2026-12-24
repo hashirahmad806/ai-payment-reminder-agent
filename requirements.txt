@@ -39,6 +39,9 @@ email-validator
 # Logging and Utilities
 loguru
 
+# Encrypting each company's saved keys
+cryptography
+
 # Testing
 pytest
 pytest-asyncio

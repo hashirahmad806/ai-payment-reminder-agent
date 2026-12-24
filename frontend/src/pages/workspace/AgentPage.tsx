@@ -1,34 +1,34 @@
-import { ArrowRight, Buildings, Check, Database, ShieldCheck, Sparkle, Stack, UsersThree } from '@phosphor-icons/react'
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { MarkdownMessage } from '../../components/MarkdownMessage'
-import { StatusBadge } from '../../components/ui/Badge'
+import {
+  ArrowUp,
+  ChartPieSlice,
+  ChatsCircle,
+  ClockCountdown,
+  Plus,
+  ShieldCheck,
+  Sparkle,
+  Trash,
+  WarningCircle,
+} from '@phosphor-icons/react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { AgentAnswer } from '../../components/workspace/AgentAnswer'
 import { Button } from '../../components/ui/Button'
-import { formatWorkspaceDate, formatWorkspaceMoney, titleCase } from '../../lib/formatWorkspace'
-import { errorText } from '../../lib/useAsyncData'
+import { errorText, useAsyncData } from '../../lib/useAsyncData'
 import { workspaceApi } from '../../lib/workspaceApi'
 import { useAuth } from '../../state/AuthContext'
-import type {
-  WorkspaceAgentReference,
-  WorkspaceAgentResponse,
-  WorkspaceSummary,
-} from '../../types/workspace'
-
-interface Turn {
-  id: number
-  role: 'user' | 'assistant'
-  content: string
-  context?: WorkspaceAgentResponse['context']
-  references?: WorkspaceAgentReference[]
-}
+import type { AgentMessage, AgentStreamEvent, WorkspaceSummary } from '../../types/workspace'
 
 const SUGGESTIONS = [
-  'Who is overdue, and by how much?',
-  'What is due in the next 7 days?',
-  'Which reminders are waiting for approval?',
-  'What did borrowers say in the surveys?',
-  'Summarise outstanding payments in a table',
+  { icon: WarningCircle, title: 'Who is late?', question: 'Who is overdue, and by how much?' },
+  { icon: ClockCountdown, title: 'This week', question: 'What is due in the next 7 days?' },
+  { icon: ShieldCheck, title: 'Waiting for me', question: 'Which reminders are waiting for approval?' },
+  { icon: ChartPieSlice, title: 'The big picture', question: 'Summarise what is still to collect in a table' },
 ]
+
+interface Extra {
+  conversationId: string
+  message: AgentMessage
+}
 
 export function AgentPage() {
   const { activeWorkspace } = useAuth()
@@ -36,59 +36,146 @@ export function AgentPage() {
   return <AgentView key={activeWorkspace.id} workspace={activeWorkspace} />
 }
 
-function plural(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`
-}
-
 function AgentView({ workspace }: { workspace: WorkspaceSummary }) {
   const { config } = useAuth()
-  const [turns, setTurns] = useState<Turn[]>([])
-  const [draft, setDraft] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const draftKey = `paypulse.agentDraft.${workspace.id}`
+  const [draft, setDraft] = useState(() => sessionStorage.getItem(draftKey) ?? '')
+  const [streaming, setStreaming] = useState<number | null>(null)
+  const [sending, setSending] = useState(false)
+  const [extra, setExtra] = useState<Extra[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
 
+  const loadList = useCallback(
+    async () => (await workspaceApi.listConversations(config, workspace.id)).conversations,
+    [config, workspace.id],
+  )
+  const list = useAsyncData(loadList, 'Your earlier chats could not be loaded.')
+
+  // With no chat in the address, the latest one opens, so a refresh never looks empty.
+  const asked = params.get('chat')
+  const chatId = asked === 'new' ? null : (asked ?? list.data?.[0]?.id ?? null)
+
+  const loadThread = useCallback(
+    async () => (chatId ? (await workspaceApi.getConversation(config, workspace.id, chatId)).messages : []),
+    [config, workspace.id, chatId],
+  )
+  const thread = useAsyncData(loadThread, 'This chat could not be loaded.')
+
+  const byId = new Map<number, AgentMessage>()
+  for (const message of thread.data ?? []) byId.set(message.id, message)
+  for (const item of extra) if (item.conversationId === chatId) byId.set(item.message.id, item.message)
+  const messages = [...byId.values()].sort((a, b) => a.id - b.id)
+  const last = messages.at(-1)
+  const busy = sending || last?.status === 'working'
+
+  // An answer started before a refresh is still being written on the server: ask until it lands.
+  const waiting = !sending && last?.status === 'working'
+  const reloadThread = thread.reload
   useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(reloadThread, 2000)
+    return () => clearInterval(timer)
+  }, [waiting, reloadThread])
+
+  const toBottom = useCallback(() => {
     const log = logRef.current
-    if (log && turns.length > 0) log.scrollTop = log.scrollHeight
-  }, [turns, busy])
+    if (log) log.scrollTop = log.scrollHeight
+  }, [])
+  useEffect(toBottom, [toBottom, messages.length, last?.status, chatId])
+
+  function keepDraft(value: string) {
+    setDraft(value)
+    sessionStorage.setItem(draftKey, value)
+  }
+
+  function open(id: string) {
+    setError(null)
+    setShowHistory(false)
+    setConfirmDelete(null)
+    setParams({ chat: id })
+  }
 
   async function ask(question: string) {
     const instruction = question.trim()
     if (!instruction || busy) return
-    const history = turns.map(({ role, content }) => ({ role, content }))
-    setTurns((previous) => [...previous, { id: previous.length, role: 'user', content: instruction }])
-    setDraft('')
     setError(null)
-    setBusy(true)
+    setSending(true)
+    keepDraft('')
+    let conversationId = chatId
+    let answer: AgentMessage | null = null
+
+    const update = (change: (current: AgentMessage) => AgentMessage) => {
+      if (!answer) return
+      const next = change(answer)
+      answer = next
+      setExtra((items) => items.map((item) => (item.message.id === next.id ? { ...item, message: next } : item)))
+    }
+
+    const onEvent = (event: AgentStreamEvent) => {
+      if (event.type === 'start') {
+        conversationId = event.conversation.id
+        answer = event.answer
+        setStreaming(event.answer.id)
+        const added = [event.question, event.answer].map((message) => ({ conversationId: event.conversation.id, message }))
+        setExtra((items) => [...items, ...added])
+        setParams({ chat: event.conversation.id }, { replace: true })
+        list.reload()
+      } else if (event.type === 'token') {
+        update((current) => ({ ...current, content: current.content + event.text }))
+      } else if (event.type === 'reset') {
+        update((current) => ({ ...current, content: '', steps: [] }))
+      } else if (event.type === 'step') {
+        const step = { id: event.id, label: event.label, done: event.done }
+        update((current) => ({
+          ...current,
+          steps: current.steps.some((item) => item.id === step.id)
+            ? current.steps.map((item) => (item.id === step.id ? step : item))
+            : [...current.steps, step],
+        }))
+      } else {
+        update(() => event.message)
+      }
+    }
+
     try {
-      const response = await workspaceApi.chat(config, workspace.id, { instruction, history })
-      setTurns((previous) => [
-        ...previous,
-        {
-          id: previous.length,
-          role: 'assistant',
-          content: response.reply,
-          context: response.context,
-          references: response.references,
-        },
-      ])
+      await workspaceApi.askAgent(
+        config,
+        workspace.id,
+        { question: instruction, ...(chatId ? { conversation_id: chatId } : {}) },
+        onEvent,
+      )
     } catch (caught) {
-      // Put the question back so it can be retried without retyping.
-      setTurns((previous) => previous.slice(0, -1))
-      setDraft(instruction)
+      const started = answer as AgentMessage | null
+      if (started) {
+        // The server has the question: drop the half answer and read the saved one.
+        setExtra((items) => items.filter((item) => item.message.id !== started.id))
+        setStreaming(null)
+        reloadThread()
+      } else {
+        keepDraft(instruction)
+      }
       setError(errorText(caught, 'The agent could not answer.'))
     } finally {
-      setBusy(false)
+      setSending(false)
+      if (conversationId) list.reload()
     }
   }
 
-  const provider = workspace.ai_provider
-  const safeguards = [
-    { icon: ShieldCheck, tone: 'secure', title: 'Company isolation', text: 'Questions stay within this company.', status: 'Enforced' },
-    { icon: UsersThree, tone: 'review', title: 'Human approval', text: 'The agent cannot approve or send.', status: 'Required' },
-    { icon: Stack, tone: 'model', title: 'Preferred AI', text: provider ? titleCase(provider) : 'Choose one in Settings', status: provider ? 'Selected' : 'Not set' },
-  ]
+  async function remove(id: string) {
+    setError(null)
+    try {
+      await workspaceApi.deleteConversation(config, workspace.id, id)
+      setConfirmDelete(null)
+      if (id === chatId) setParams({ chat: 'new' })
+      list.reload()
+    } catch (caught) {
+      setError(errorText(caught, 'The chat could not be deleted.'))
+    }
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -102,165 +189,101 @@ function AgentView({ workspace }: { workspace: WorkspaceSummary }) {
     }
   }
 
+  const conversations = list.data ?? []
+  const loadError = thread.error ?? list.error
+  const opening = messages.length === 0 && (list.loading || (chatId !== null && thread.loading))
+
   return (
-    <div className="dash-two-col agent-workspace">
-      <section className="dash-panel agent-chat-panel ws-agent" aria-label="Company AI Agent">
-        <header className="agent-chat-header">
-          <div className="agent-chat-title">
-            <span className="agent-chat-mark"><Sparkle size={19} weight="bold" aria-hidden="true" /></span>
-            <div>
-              <span className="agent-section-kicker">Company AI Agent</span>
-              <h2>Portfolio assistant</h2>
-              <p>Ask about returns, borrowers, reminders and survey answers.</p>
-            </div>
+    <div className="ws-chat">
+      <aside className={`ws-chat-history ${showHistory ? 'is-open' : ''}`} aria-label="Your chats">
+        <Button icon={<Plus size={15} weight="bold" />} onClick={() => open('new')}>New chat</Button>
+        {conversations.length === 0 ? (
+          <p className="ws-chat-none">Your chats are saved here.</p>
+        ) : (
+          <ul>
+            {conversations.map((item) => (
+              <li key={item.id} className={item.id === chatId ? 'is-current' : ''}>
+                <button type="button" className="ws-chat-open" aria-current={item.id === chatId || undefined} onClick={() => open(item.id)}>
+                  {item.title}
+                </button>
+                {confirmDelete === item.id ? (
+                  <button type="button" className="ws-chat-confirm" onClick={() => void remove(item.id)}>Delete?</button>
+                ) : (
+                  <button type="button" className="ws-chat-delete" aria-label={`Delete chat: ${item.title}`} onClick={() => setConfirmDelete(item.id)}>
+                    <Trash size={14} weight="bold" aria-hidden="true" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </aside>
+
+      <section className="ws-chat-panel" aria-label="Company AI Agent">
+        <header className="ws-chat-header">
+          <span className="ws-answer-mark" aria-hidden="true"><Sparkle size={18} weight="fill" /></span>
+          <div>
+            <h2>Ask your loan book</h2>
+            <p><span className="ws-chat-dot" aria-hidden="true" /> Reads {workspace.name} only, and cannot send or change anything</p>
           </div>
-          <div className="agent-session-badges">
-            <span className="status-pill status-emerald"><span className="pulse-dot" /> Company scoped</span>
-            {turns.length > 0 ? (
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setTurns([])}>
-                New conversation
-              </Button>
-            ) : null}
-          </div>
+          <button type="button" className="ws-chat-toggle" aria-expanded={showHistory} onClick={() => setShowHistory((value) => !value)}>
+            <ChatsCircle size={18} weight="bold" aria-hidden="true" /> Chats
+          </button>
         </header>
-        <div ref={logRef} className="agent-thread ws-agent-log" role="log" aria-label="Conversation" aria-busy={busy}>
-          {turns.length === 0 ? (
-            <div className="my-auto">
-              <h3 className="text-xl font-bold">What would you like to know?</h3>
-              <p className="mt-1 text-sm text-[var(--color-ink-muted)]">Pick a question, or write your own below.</p>
-              <div className="ws-agent-suggestions">
-                {SUGGESTIONS.map((suggestion) => (
-                  <button key={suggestion} type="button" disabled={busy} onClick={() => void ask(suggestion)}>
-                    {suggestion}
+
+        <div ref={logRef} className="ws-chat-log" role="log" aria-label="Conversation">
+          {opening ? (
+            <p className="ws-agent-thinking" role="status">Opening your chat</p>
+          ) : messages.length === 0 ? (
+            <div className="ws-chat-welcome">
+              <h2>What would you like to know?</h2>
+              <p>I look up your borrowers, loans, reminders and survey answers, and show you what I checked.</p>
+              <div className="ws-chat-suggestions">
+                {SUGGESTIONS.map(({ icon: Icon, title, question }) => (
+                  <button key={question} type="button" disabled={busy} onClick={() => void ask(question)}>
+                    <Icon size={20} weight="duotone" aria-hidden="true" />
+                    <strong>{title}</strong>
+                    <span>{question}</span>
                   </button>
                 ))}
               </div>
             </div>
           ) : (
-            turns.map((turn) =>
-              turn.role === 'user' ? (
-                <article key={turn.id} className="agent-message agent-message-user ws-agent-turn">
-                  <div className="agent-message-label">You</div>
-                  <p className="agent-message-copy">{turn.content}</p>
-                </article>
+            messages.map((message, index) =>
+              message.role === 'user' ? (
+                <p key={message.id} className="ws-question">{message.content}</p>
               ) : (
-                <article key={turn.id} className="agent-message agent-message-assistant ws-agent-turn">
-                  <div className="agent-response-heading">
-                    <span className="agent-response-mark"><Sparkle size={15} weight="bold" aria-hidden="true" /></span>
-                    <div><strong>PayPulse assistant</strong><span>From your company records</span></div>
-                  </div>
-                  <MarkdownMessage content={turn.content} />
-                  {turn.context ? (
-                    <p className="ws-agent-read">
-                      <Database size={14} weight="bold" />
-                      Read {plural(turn.context.borrowers, 'borrower')},{' '}
-                      {plural(turn.context.payments, 'payment')},{' '}
-                      {plural(turn.context.reminders, 'reminder')} and{' '}
-                      {plural(turn.context.surveys ?? 0, 'survey')}
-                    </p>
-                  ) : null}
-                  {turn.references?.length ? (
-                    <div className="ws-agent-cards">
-                      {turn.references.map((reference) => (
-                        <ReferenceCard key={reference.customer_id} reference={reference} />
-                      ))}
-                    </div>
-                  ) : null}
-                </article>
+                <AgentAnswer
+                  key={message.id}
+                  message={message}
+                  live={message.id === streaming}
+                  onGrow={toBottom}
+                  onRetry={index === messages.length - 1 && !busy ? () => void ask(messages[index - 1]?.content ?? '') : undefined}
+                />
               ),
             )
           )}
-          {busy ? (
-            <p className="ws-agent-thinking" role="status">
-              <span className="inline-flex gap-1" aria-hidden="true">
-                <i /> <i /> <i />
-              </span>
-              Reading your records
-            </p>
-          ) : null}
         </div>
-        <form className="agent-composer" onSubmit={submit}>
-          {error ? <p role="alert" className="ws-inline-error">{error}</p> : null}
-          <label htmlFor="agent-question">Ask the agent</label>
-          <div className="agent-prompt-row">
+
+        <form className="ws-chat-composer" onSubmit={submit}>
+          {error || loadError ? <p role="alert" className="ws-inline-error">{error ?? loadError}</p> : null}
+          <div className="ws-chat-input">
+            <label htmlFor="agent-question" className="sr-only">Ask the agent</label>
             <textarea
               id="agent-question"
               rows={1}
-              className="form-control agent-prompt-input"
-              placeholder="Ask about borrowers, returns or reminders"
+              maxLength={2000}
+              placeholder="Ask about your loans"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => keepDraft(event.target.value)}
               onKeyDown={onKeyDown}
             />
-            <Button type="submit" size="lg" loading={busy} disabled={!draft.trim()} icon={<ArrowRight size={16} weight="bold" />}>
-              Ask agent
+            <Button type="submit" aria-label="Send question" loading={busy} disabled={!draft.trim()} icon={<ArrowUp size={16} weight="bold" />}>
+              Send
             </Button>
           </div>
-          <p>The agent reads {workspace.name} only. A person must approve every reminder.</p>
         </form>
       </section>
-
-      <aside className="dash-panel agent-context-panel" aria-label="Company safeguards">
-        <div className="agent-context-heading">
-          <span className="agent-context-mark"><ShieldCheck size={19} weight="bold" aria-hidden="true" /></span>
-          <div>
-            <span className="agent-section-kicker">Governance</span>
-            <h2>Company safeguards</h2>
-          </div>
-        </div>
-        <p className="agent-context-intro">
-          This assistant works inside one company workspace and cannot see another company&rsquo;s borrowers or loans.
-        </p>
-        <div className="agent-tenant-scope">
-          <span className="agent-tenant-icon"><Buildings size={17} weight="bold" aria-hidden="true" /></span>
-          <div>
-            <span>Active company</span>
-            <strong>{workspace.name}</strong>
-          </div>
-        </div>
-        <ul className="agent-safeguard-list">
-          {safeguards.map(({ icon: Icon, tone, title, text, status }) => (
-            <li key={title}>
-              <span className={`agent-safeguard-icon agent-safeguard-${tone}`}><Icon size={17} weight="bold" aria-hidden="true" /></span>
-              <div><strong>{title}</strong><span>{text}</span></div>
-              <span className="agent-safeguard-status">{status}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="agent-policy-note">
-          <Check size={16} weight="bold" aria-hidden="true" />
-          <span>Approvals and sends are recorded in the company activity log.</span>
-        </div>
-      </aside>
     </div>
-  )
-}
-
-function ReferenceCard({ reference }: { reference: WorkspaceAgentReference }) {
-  return (
-    <article className="ws-agent-card">
-      <div className="flex items-center justify-between gap-2">
-        <strong className="truncate">{reference.name}</strong>
-        {reference.status ? <StatusBadge status={reference.status} /> : null}
-      </div>
-      {reference.amount !== null ? (
-        <p className="mt-1.5 text-[var(--color-ink-secondary)]">
-          <span className="ws-mono font-semibold text-[var(--color-ink)]">
-            {formatWorkspaceMoney(reference.amount, reference.currency ?? 'PKR')}
-          </span>{' '}
-          due {formatWorkspaceDate(reference.due_date)}
-        </p>
-      ) : null}
-      <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
-        <Link className="ws-text-link" to={`/app/borrowers?borrower=${encodeURIComponent(reference.customer_id)}`}>
-          View borrower <ArrowRight size={13} />
-        </Link>
-        {reference.pending_reminder_id !== null ? (
-          <Link className="ws-text-link" to={`/app/reminders?reminder=${reference.pending_reminder_id}`}>
-            Review draft <ArrowRight size={13} />
-          </Link>
-        ) : null}
-      </p>
-    </article>
   )
 }
