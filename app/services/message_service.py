@@ -1,47 +1,49 @@
+from collections.abc import Mapping
+from datetime import date
+from typing import Any
 
-def generate_reminder_message(reminder):
-
-    customer_name = reminder["customer_name"]
-    amount = reminder["amount"]
-    invoice = reminder["invoice_number"]
-    due_date = reminder["due_date"]
-    reminder_type = reminder["reminder_type"]
-
-    if reminder_type == "overdue":
-
-        message = (
-            f"Hello {customer_name}, "
-            f"this is a friendly reminder that your payment of "
-            f"PKR {amount:,.2f} for invoice {invoice} "
-            f"was due on {due_date}. "
-            f"Please arrange the payment at your earliest convenience. "
-            f"Thank you."
-        )
-
-    elif reminder_type == "due_today":
-
-        message = (
-            f"Hello {customer_name}, "
-            f"your payment of PKR {amount:,.2f} "
-            f"for invoice {invoice} is due today ({due_date}). "
-            f"Please arrange the payment. Thank you."
-        )
-
-    else:
-
-        message = (
-            f"Hello {customer_name}, "
-            f"this is a friendly reminder that your payment of "
-            f"PKR {amount:,.2f} for invoice {invoice} "
-            f"is due on {due_date}. "
-            f"Please make the payment on time. Thank you."
-        )
-
-    return message
+from app.database.models import Customer, Payment, Reminder
 
 
+def format_money(amount: float, currency: str | None) -> str:
+    """'AED 900', or 'AED 900.50' when there is a part amount."""
+    return f"{(currency or 'PKR').upper()} {amount:,.2f}".removesuffix(".00")
 
-from app.tools.reminder_tools import get_payments_needing_reminders
+
+def format_day(value: date | str) -> str:
+    """'21 December 2026', from a date or its ISO text."""
+    day = value if isinstance(value, date) else date.fromisoformat(value)
+    return f"{day.day} {day:%B %Y}"
+
+
+def generate_reminder_message(reminder: Mapping[str, Any]) -> str:
+    """Write the text a borrower receives. Names the lender when the loan belongs to a company."""
+    lender = reminder.get("lender")
+    greeting = f"Hello {reminder['customer_name']}, "
+    greeting += f"this is a reminder from {lender}. Your payment" if lender else "this is a friendly reminder that your payment"
+    loan = f"{greeting} of {format_money(reminder['amount'], reminder.get('currency'))} for invoice {reminder['invoice_number']}"
+    due = format_day(reminder["due_date"])
+
+    if reminder["reminder_type"] == "overdue":
+        return f"{loan} was due on {due}. Please arrange the payment at your earliest convenience. Thank you."
+    if reminder["reminder_type"] == "due_today":
+        return f"{loan} is due today ({due}). Please arrange the payment. Thank you."
+    return f"{loan} is due on {due}. Please make the payment on time. Thank you."
+
+
+def message_for(reminder: Reminder, payment: Payment, customer: Customer, lender: str | None) -> str:
+    """The message for one stored reminder. Previews and real sends must both use this."""
+    return generate_reminder_message(
+        {
+            "customer_name": customer.full_name,
+            "amount": payment.amount,
+            "currency": payment.currency,
+            "invoice_number": payment.invoice_number,
+            "due_date": payment.due_date,
+            "reminder_type": reminder.reminder_type,
+            "lender": lender,
+        }
+    )
 
 
 def generate_all_reminder_messages():

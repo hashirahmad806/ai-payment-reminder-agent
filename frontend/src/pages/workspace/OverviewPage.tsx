@@ -135,13 +135,12 @@ function OverviewView({ workspace }: { workspace: WorkspaceSummary }) {
           {schedule.length > 0 ? (
             <div className="data-table-wrap">
               <table className="ledger-table ws-table-compact">
-                <thead><tr><th>Loan and borrower</th><th>Next return</th><th>Due date</th><th>Status</th></tr></thead>
+                <thead><tr><th>Loan and borrower</th><th>Next return</th><th>Status</th></tr></thead>
                 <tbody>
                   {schedule.map((payment) => (
                     <tr key={payment.payment_id}>
                       <td><strong>{payment.customer_name}</strong><small className="font-mono">{payment.invoice_number}</small></td>
-                      <td className="font-mono"><strong>{formatWorkspaceMoney(payment.amount, payment.currency)}</strong></td>
-                      <td className="font-mono">{formatWorkspaceDate(payment.due_date)}</td>
+                      <td className="font-mono"><strong>{formatWorkspaceMoney(payment.amount, payment.currency)}</strong><small>{formatWorkspaceDate(payment.due_date)}</small></td>
                       <td><StatusBadge status={payment.status} /></td>
                     </tr>
                   ))}

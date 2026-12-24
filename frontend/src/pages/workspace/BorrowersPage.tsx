@@ -1,4 +1,4 @@
-import { MagnifyingGlass, Plus, UsersThree } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, MagnifyingGlass, Plus, UsersThree } from '@phosphor-icons/react'
 import { useCallback, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/ui/Badge'
@@ -33,6 +33,9 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // Loans marked paid during this visit, with the status an undo puts back.
+  const [undoable, setUndoable] = useState<Record<string, WorkspacePayment['status']>>({})
+  const [announcement, setAnnouncement] = useState('')
 
   const load = useCallback(async () => {
     const [people, ledger] = await Promise.all([
@@ -64,11 +67,14 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
     setSearch('')
   }
 
-  async function markPaid(payment: WorkspacePayment) {
+  async function changeStatus(payment: WorkspacePayment, status: WorkspacePayment['status']) {
     setSaving(payment.payment_id)
     setActionError(null)
     try {
-      await workspaceApi.updatePayment(config, workspace.id, payment.payment_id, { status: 'paid' })
+      await workspaceApi.updatePayment(config, workspace.id, payment.payment_id, { status })
+      const paid = status === 'paid'
+      if (paid) setUndoable((current) => ({ ...current, [payment.payment_id]: payment.status }))
+      setAnnouncement(paid ? `${payment.invoice_number} is marked paid. You can undo this.` : `${payment.invoice_number} is unpaid again.`)
       reload()
     } catch (caught) {
       setActionError(errorText(caught, 'The payment could not be updated.'))
@@ -88,24 +94,30 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
     </Button>
   ) : null
 
-  const payButton = (payment: WorkspacePayment) =>
-    canWrite ? (
+  const payAction = (payment: WorkspacePayment) => {
+    const paid = payment.status === 'paid'
+    const before = undoable[payment.payment_id]
+    if (!canWrite || (paid && !before)) return paid ? <span className="ws-muted">Completed</span> : null
+    return (
       <Button
         size="sm"
-        variant="secondary"
+        variant={paid ? 'ghost' : 'secondary'}
         loading={saving === payment.payment_id}
         disabled={saving !== null}
-        aria-label={`Mark ${payment.invoice_number} paid`}
-        onClick={() => void markPaid(payment)}
+        icon={paid ? <ArrowCounterClockwise size={14} weight="bold" /> : undefined}
+        aria-label={paid ? `Undo: ${payment.invoice_number} is not paid` : `Mark ${payment.invoice_number} paid`}
+        onClick={() => void changeStatus(payment, paid ? before : 'paid')}
       >
-        Mark paid
+        {paid ? 'Undo' : 'Mark paid'}
       </Button>
-    ) : null
+    )
+  }
 
   return (
     <>
       <PageHeader eyebrow="Borrowers and loans" title="Your loan book" description="Everyone you lend to, with their open payments." actions={addButton} />
 
+      <p role="status" className="sr-only">{announcement}</p>
       {actionError ? <p role="alert" className="ws-inline-error mb-4">{actionError}</p> : null}
 
       {error ? (
@@ -146,22 +158,25 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
 
           {showLoans ? (
             <div className="data-table-wrap">
-              <table className="ledger-table">
-                <thead>
-                  <tr><th>Invoice</th><th>Borrower</th><th>Amount</th><th>Return date</th><th>Status</th><th>Action</th></tr>
+              {/* Phones show each row as a card. The roles keep it a table for screen readers. */}
+              <table role="table" className="ledger-table ws-table-cards">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    {['Invoice', 'Borrower', 'Amount', 'Return date', 'Status', 'Action'].map((name) => <th key={name} role="columnheader">{name}</th>)}
+                  </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {loans.map((payment) => (
-                    <tr key={payment.payment_id}>
-                      <td className="font-mono"><strong>{payment.invoice_number}</strong></td>
-                      <td>{payment.customer_name}</td>
-                      <td className="font-mono"><strong>{formatWorkspaceMoney(payment.amount, payment.currency)}</strong></td>
-                      <td className="font-mono">{formatWorkspaceDate(payment.due_date)}</td>
-                      <td><StatusBadge status={payment.status} /></td>
-                      <td>{payment.status === 'paid' ? <span className="ws-muted">Completed</span> : payButton(payment)}</td>
+                    <tr key={payment.payment_id} role="row">
+                      <td role="cell" className="ws-cell-invoice font-mono"><strong>{payment.invoice_number}</strong></td>
+                      <td role="cell" className="ws-cell-name">{payment.customer_name}</td>
+                      <td role="cell" className="ws-cell-amount font-mono"><strong>{formatWorkspaceMoney(payment.amount, payment.currency)}</strong></td>
+                      <td role="cell" className="ws-cell-date font-mono">{formatWorkspaceDate(payment.due_date)}</td>
+                      <td role="cell" className="ws-cell-status"><StatusBadge status={payment.status} /></td>
+                      <td role="cell" className="ws-cell-action">{payAction(payment)}</td>
                     </tr>
                   ))}
-                  {loans.length === 0 ? <tr><td colSpan={6}>No match. Try a different name or invoice number.</td></tr> : null}
+                  {loans.length === 0 ? <tr role="row"><td role="cell" className="ws-cell-wide" colSpan={6}>No match. Try a different name or invoice number.</td></tr> : null}
                 </tbody>
               </table>
             </div>
@@ -213,7 +228,7 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
                                 {payment.invoice_number}, due {formatWorkspaceDate(payment.due_date)}
                               </span>
                               <StatusBadge status={payment.status} />
-                              {payment.status !== 'paid' ? payButton(payment) : null}
+                              {payment.status !== 'paid' || undoable[payment.payment_id] ? payAction(payment) : null}
                             </li>
                           ))}
                         </ul>

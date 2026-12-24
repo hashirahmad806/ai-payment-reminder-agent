@@ -3,7 +3,7 @@ from datetime import datetime
 
 from app.database.connection import SessionLocal
 from app.database.models import Reminder, Payment, Customer
-from app.services.message_service import generate_reminder_message
+from app.services.message_service import message_for
 
 
 def mock_send_message(phone, message):
@@ -37,7 +37,7 @@ def mock_send_approved_reminders():
             session.query(Reminder, Payment, Customer)
             .join(Payment, Reminder.payment_id == Payment.payment_id)
             .join(Customer, Reminder.customer_id == Customer.customer_id)
-            .filter(Reminder.status == "approved")
+            .filter(Reminder.status == "approved", Payment.status != "paid")
             .all()
         )
 
@@ -51,15 +51,7 @@ def mock_send_approved_reminders():
         for reminder, payment, customer in approved_reminders:
 
             try:
-                reminder_data = {
-                    "customer_name": customer.full_name,
-                    "amount": payment.amount,
-                    "invoice_number": payment.invoice_number,
-                    "due_date": str(payment.due_date),
-                    "reminder_type": reminder.reminder_type
-                }
-
-                message = generate_reminder_message(reminder_data)
+                message = message_for(reminder, payment, customer, None)
 
                 print("\nSending to:", customer.full_name)
                 print("Phone:", customer.phone)

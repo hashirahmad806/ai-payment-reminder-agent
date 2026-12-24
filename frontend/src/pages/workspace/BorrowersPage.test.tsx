@@ -56,3 +56,29 @@ it('lists loans first, finds one by invoice and marks it paid', async () => {
   await user.click(screen.getByRole('button', { name: /^Borrowers/ }))
   expect(screen.getByRole('button', { name: 'Add payment for Ayesha Khan' })).toBeInTheDocument()
 })
+
+it('offers to undo a loan marked paid by mistake, and puts its old status back', async () => {
+  const loan = { payment_id: 'P1', invoice_number: 'INV-1', customer_id: 'C1', customer_name: 'Ayesha Khan', amount: 45000, currency: 'PKR', due_date: '2026-12-20', status: 'overdue' }
+  mocks.listCustomers.mockResolvedValue({ query: '', count: 0, customers: [] })
+  mocks.listPayments.mockImplementation(async () => ({ payments: [{ ...loan }] }))
+  mocks.updatePayment.mockImplementation(async (_config, _company, _id, change: { status: string }) => {
+    loan.status = change.status
+  })
+  const user = userEvent.setup()
+  render(<MemoryRouter><BorrowersPage /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: 'Mark INV-1 paid' }))
+  await user.click(await screen.findByRole('button', { name: 'Undo: INV-1 is not paid' }))
+  expect(mocks.updatePayment).toHaveBeenLastCalledWith(expect.anything(), 'cmp_1', 'P1', { status: 'overdue' })
+  expect(await screen.findByRole('button', { name: 'Mark INV-1 paid' })).toBeEnabled()
+  expect(screen.getByRole('status')).toHaveTextContent('INV-1 is unpaid again.')
+})
+
+it('offers no undo for loans that were already paid', async () => {
+  const loan = { payment_id: 'P1', invoice_number: 'INV-1', customer_id: 'C1', customer_name: 'Ayesha Khan', amount: 45000, currency: 'PKR', due_date: '2026-12-20', status: 'paid' }
+  mocks.listCustomers.mockResolvedValue({ query: '', count: 0, customers: [] })
+  mocks.listPayments.mockResolvedValue({ payments: [loan] })
+  render(<MemoryRouter><BorrowersPage /></MemoryRouter>)
+  expect(await screen.findByText('Completed')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument()
+})

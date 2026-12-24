@@ -136,7 +136,7 @@ class PaymentCreateRequest(BaseModel):
     customer_id: str = Field(min_length=1)
     invoice_number: str | None = Field(default=None, max_length=50)
     amount: float = Field(gt=0)
-    currency: str | None = Field(default="PKR", max_length=10)
+    currency: str | None = Field(default=None, max_length=10)
     due_date: str
     status: Literal["pending", "paid", "overdue"] = "pending"
 
