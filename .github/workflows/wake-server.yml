@@ -1,0 +1,23 @@
+# The free Render server sleeps when nobody visits, and a sleeping server cannot send
+# automatic reminders. This visits it once an hour from 9:00 to 20:00 Pakistan time.
+name: Wake server for automatic reminders
+
+on:
+  schedule:
+    - cron: '7 4-14 * * *' # UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Visit the health page and keep the server up while it checks
+        run: |
+          for minute in 1 2 3; do
+            curl --silent --show-error --fail --retry 5 --retry-all-errors --max-time 90 \
+              https://ai-payment-reminder-agent.onrender.com/health > /dev/null
+            sleep 45
+          done

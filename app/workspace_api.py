@@ -54,6 +54,7 @@ from app.identity.service import (
 from app.importing.files import MAX_FILE_BYTES, ImportProblem, read_spreadsheet
 from app.importing.photo import PhotoLimit, PhotoUnavailable, photo_type, read_photo
 from app.importing.service import check_rows, save_rows
+from app.services.auto_reminders import SETTING as AUTO_SETTING, clean_setting, setting_of
 from app.services.connections import ConnectionProblem, ai_settings_for, has_whatsapp, whatsapp_client_for
 from app.settings_api import build_settings_router
 from app.schemas.reminder import ReminderDispatchSummary
@@ -258,7 +259,16 @@ def build_workspace_router(
         db: Session = Depends(get_db),
     ) -> dict[str, Any]:
         require_admin(ctx)
-        company = patch_workspace(db, ctx.company, ctx.user, payload.model_dump(exclude_unset=True))
+        changes = payload.model_dump(exclude_unset=True)
+        chosen = (changes.get("settings") or {}).get(AUTO_SETTING)
+        if chosen is not None:
+            try:
+                changes["settings"][AUTO_SETTING] = clean_setting(chosen)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if changes["settings"][AUTO_SETTING]["enabled"] and not has_whatsapp(db, ctx.company.id):
+                raise HTTPException(status_code=409, detail="Connect WhatsApp before switching on automatic reminders.")
+        company = patch_workspace(db, ctx.company, ctx.user, changes)
         return {"workspace": company_to_detail(company, ctx.role)}
 
     @router.get("/workspaces/{company_id}/members", tags=["Workspaces"])
@@ -457,7 +467,7 @@ def build_workspace_router(
     ) -> dict[str, Any]:
         require_read(ctx)
         items = list_reminders(db, ctx.company.id, status_filter=status_filter, limit=limit, include_message=include_message)
-        return {"status": status_filter, "count": len(items), "reminders": items}
+        return {"status": status_filter, "count": len(items), "reminders": items, "automatic": setting_of(ctx.company)}
 
     @router.post("/workspaces/{company_id}/reminders/{reminder_id}/approval", tags=["Workspace Data"])
     def workspace_approval(

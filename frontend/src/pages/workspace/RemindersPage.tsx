@@ -83,7 +83,11 @@ function RemindersView({ workspace }: { workspace: WorkspaceSummary }) {
       <PageHeader
         eyebrow="Reminders & delivery"
         title="Review, approve, then send"
-        description="Read each message, approve it, then send. Nothing reaches a borrower without your approval."
+        description={
+          data?.automatic?.enabled
+            ? `Automatic reminders are on: loans due within ${data.automatic.days_before} ${data.automatic.days_before === 1 ? 'day' : 'days'} are sent without approval and appear under Sent. Everything else waits for you.`
+            : 'Read each message, approve it, then send. Nothing reaches a borrower without your approval.'
+        }
         actions={
           canWrite ? (
             <>
@@ -185,7 +189,11 @@ function RemindersView({ workspace }: { workspace: WorkspaceSummary }) {
               <WorkspaceEmptyState
                 icon={<ChatCircleText size={22} weight="duotone" />}
                 title={filter === 'pending' ? 'Nothing to review' : 'No reminders here'}
-                description="Create drafts from the due queue and they will appear here for review."
+                description={
+                  data?.automatic?.enabled
+                    ? 'Automatic reminders appear under Sent once they go out. Create drafts from the due queue for anything else.'
+                    : 'Create drafts from the due queue and they will appear here. To send without this step, turn on automatic reminders in Settings.'
+                }
                 action={
                   <Link to="/app/due-queue" className="btn-secondary-link">
                     Open due queue

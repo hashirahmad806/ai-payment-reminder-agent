@@ -349,8 +349,14 @@ export type AgentStreamEvent =
   | { type: 'done'; message: AgentMessage }
 
 /** A company's own AI key and WhatsApp account. Saved secrets are never sent back. */
+export interface AutoReminderSetting {
+  enabled: boolean
+  days_before: number
+}
+
 export interface CompanyConnections {
   can_change: boolean
+  auto_reminders?: AutoReminderSetting
   can_store_keys: boolean
   storage_warning: boolean
   ai_providers: { key: string; label: string; model: string }[]

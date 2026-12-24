@@ -34,6 +34,7 @@ import type {
   WorkspaceReminder,
   WorkspaceSummaryReport,
   WorkspaceWhatsAppStatus,
+  AutoReminderSetting,
 } from '../types/workspace'
 
 export interface WorkspaceApiConfig extends ConnectionSettings {
@@ -502,7 +503,7 @@ export const workspaceApi = {
     config: WorkspaceApiConfig,
     companyId: string,
     options: { status?: string; limit?: number; includeMessage?: boolean } = {},
-  ): Promise<{ status: string; count: number; reminders: WorkspaceReminder[] }> {
+  ): Promise<{ status: string; count: number; reminders: WorkspaceReminder[]; automatic?: AutoReminderSetting }> {
     const params = new URLSearchParams({
       status: options.status ?? 'all',
       limit: String(options.limit ?? 200),
@@ -517,6 +518,7 @@ export const workspaceApi = {
       status: String(response.status ?? 'all'),
       count: typeof response.count === 'number' ? response.count : reminders.length,
       reminders,
+      automatic: response.automatic as AutoReminderSetting | undefined,
     }
   },
 

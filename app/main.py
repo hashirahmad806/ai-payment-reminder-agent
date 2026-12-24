@@ -40,6 +40,7 @@ from app.database.connection import (
 from app.database.models import Base, Customer
 from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient
 from app.schemas.reminder import ReminderDispatchSummary
+from app.services.auto_reminders import is_switched_on_here, start_auto_reminders
 from app.services.reminder_service import (
     send_approved_reminders,
     sync_green_api_delivery_statuses,
@@ -237,7 +238,10 @@ def create_app(
             seed_from_excel=seed_from_excel,
             workbook_path=workbook_path,
         )
+        stop = start_auto_reminders(session_factory, whatsapp_client) if is_switched_on_here() else None
         yield
+        if stop is not None:
+            stop.set()
 
     fastapi_app = FastAPI(
         title="AI WhatsApp Payment Reminder Agent",

@@ -1,5 +1,6 @@
 import { Copy } from '@phosphor-icons/react'
 import { useCallback, useState, type FormEvent } from 'react'
+import { AutoRemindersCard } from '../../components/workspace/AutoRemindersCard'
 import { AiConnection, WhatsAppConnection } from '../../components/workspace/ConnectionCards'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -49,6 +50,11 @@ function SettingsView({ workspace }: { workspace: WorkspaceSummary }) {
             ) : null}
             <AiConnection workspaceId={workspace.id} connections={data.connections} onChange={setSaved} />
             <WhatsAppConnection workspaceId={workspace.id} connections={data.connections} onChange={setSaved} />
+            <AutoRemindersCard
+              workspaceId={workspace.id}
+              saved={data.connections.auto_reminders ?? { enabled: false, days_before: 2 }}
+              canChange={data.connections.can_change}
+            />
           </div>
 
           <div className="ws-overview-stack">
