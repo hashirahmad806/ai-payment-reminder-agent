@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { LoginPage } from './LoginPage'
@@ -29,4 +29,12 @@ it('offers Google when it is switched on', async () => {
   mocks.getProviders.mockResolvedValue({ google: { enabled: true, client_id: 'client-1' }, password: { enabled: true } })
   show()
   expect(await screen.findByText('Or continue with')).toBeInTheDocument()
+})
+
+it('still lets people sign in when the server gives an incomplete answer', async () => {
+  mocks.getProviders.mockResolvedValue({})
+  show()
+  await act(async () => {})
+  expect(screen.getByLabelText('Password')).toBeInTheDocument()
+  expect(screen.queryByText('Or continue with')).not.toBeInTheDocument()
 })
