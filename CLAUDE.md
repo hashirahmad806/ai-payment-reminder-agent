@@ -183,4 +183,5 @@ ai-payment-reminder-agent/
 ### Feature Integration Rules for New Screens
 1. Keep non-component TypeScript types (`src/types/api.ts`) and data utilities (`src/lib/*`) outside `.tsx` files so `react/only-export-components` stays warning-free.
 2. Never call impure functions (`new Date()`) directly inside render bodies or call `setState` synchronously inside `useEffect`; key inner forms inside modals so React cleanly resets state on mount.
-3. Preserve all safety invariants in the UI: human confirmation (`reviewer_confirmed=true`) before approval, explicit retry flag (`allow_retry_failed=true`) for failed reminders, and `dry_run=true` default on WhatsApp dispatch.
+3. The only path that sends without a person approving is `app/services/auto_reminders.py`: a company setting, off by default, for loans due within 1-3 days. Never widen it to overdue, failed or rejected reminders.
+4. Preserve all safety invariants in the UI: human confirmation (`reviewer_confirmed=true`) before approval, explicit retry flag (`allow_retry_failed=true`) for failed reminders, and `dry_run=true` default on WhatsApp dispatch.

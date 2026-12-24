@@ -16,6 +16,10 @@ from app.services.message_service import format_day, format_money, message_for
 from app.services.whatsapp_diagnostics import format_meta_blocker_summary
 
 
+# delivery_status while the automatic sender holds a reminder, so a batch send skips it.
+AUTO_SENDING = "auto_sending"
+
+
 def _resolve_template_dispatch(
     *,
     effective_template: str,
@@ -158,6 +162,8 @@ def send_approved_reminders(
             query = query.filter(or_(Reminder.company_id.is_(None), Reminder.company_id.not_in(elsewhere)))
         if reminder_id is not None:
             query = query.filter(Reminder.reminder_id == reminder_id)
+        else:
+            query = query.filter(or_(Reminder.delivery_status.is_(None), Reminder.delivery_status != AUTO_SENDING))
 
         approved_reminders = query.order_by(Reminder.reminder_id).all()
 

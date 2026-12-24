@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getConnections: vi.fn(),
   listMembers: vi.fn(),
   createInvitation: vi.fn(),
+  updateWorkspace: vi.fn(),
   can: vi.fn(),
 }))
 const auth = vi.hoisted(() => ({
@@ -94,4 +95,30 @@ it('settings lets only an owner invite another owner, and shows the link', async
   await user.type(screen.getByLabelText('Email to invite'), 'new@example.test')
   await user.click(screen.getByRole('button', { name: 'Create invitation' }))
   expect(await screen.findByText(`${window.location.origin}/onboarding#invite=code-123`)).toBeInTheDocument()
+})
+
+it('settings turns automatic reminders on only after the warning is ticked', async () => {
+  mocks.can.mockReturnValue(true)
+  mocks.getConnections.mockResolvedValue({
+    can_change: true,
+    can_store_keys: true,
+    storage_warning: false,
+    auto_reminders: { enabled: false, days_before: 2 },
+    ai_providers: [{ key: 'openai', label: 'OpenAI', model: 'gpt-6-luna' }],
+    ai: { own: null, built_in: true },
+    whatsapp: { own: null, built_in: true, webhook: null },
+  })
+  mocks.listMembers.mockResolvedValue({ members: [] })
+  mocks.updateWorkspace.mockResolvedValue({})
+  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+
+  const on = await screen.findByRole('button', { name: 'Turn on' })
+  expect((on as HTMLButtonElement).disabled).toBe(true)
+  await userEvent.click(screen.getByRole('checkbox', { name: /without anyone checking/ }))
+  await userEvent.click(on)
+
+  expect(mocks.updateWorkspace).toHaveBeenCalledWith(auth.config, 'cmp_1', {
+    settings: { auto_reminders: { enabled: true, days_before: 2 } },
+  })
+  expect(await screen.findByRole('button', { name: 'Turn off' })).toBeTruthy()
 })
