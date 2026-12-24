@@ -54,9 +54,8 @@ export function PlatformPage() {
             <div className="bezel-dark-inner site-card-pad site-points">
               <h2>The AI writes. Fixed rules decide.</h2>
               <div className="site-point-grid">
-                {PLATFORM_POINTS.map((point, index) => (
+                {PLATFORM_POINTS.map((point) => (
                   <div key={point.title}>
-                    <span className="font-mono">0{index + 1} · {point.label}</span>
                     <h3>{point.title}</h3>
                     <p>{point.text}</p>
                   </div>
@@ -71,7 +70,6 @@ export function PlatformPage() {
               <article key={item.name} className="bezel-outer">
                 <div className="bezel-inner site-card-pad">
                   <h3>{item.name}</h3>
-                  <span className="site-tag font-mono">{item.tag}</span>
                   <p>{item.text}</p>
                 </div>
               </article>

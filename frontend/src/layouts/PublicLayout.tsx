@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, List, X } from '@phosphor-icons/react'
+import { ArrowRight, ArrowUpRight, Check, List, X } from '@phosphor-icons/react'
 import { Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -8,6 +8,7 @@ import { usePageCurtain, usePointerEffects, useSmoothScroll } from '../lib/publi
 import 'lenis/dist/lenis.css'
 import '../styles/site.css'
 import '../styles/story.css'
+import '../styles/sections.css'
 
 const YEAR = new Date().getFullYear()
 
@@ -15,16 +16,16 @@ const MENU_GROUPS = [
   {
     title: 'Explore',
     links: [
-      { to: '/platform', label: 'Product' },
+      { to: '/platform', label: 'How it works' },
+      { to: '/solutions', label: 'Solutions' },
       { to: '/integrations', label: 'Integrations' },
-      { to: '/solutions', label: 'Customers' },
-      { to: '/#plans', label: 'Pricing' },
+      { to: '/#plans', label: 'Plans' },
     ],
   },
   {
     title: 'Company',
     links: [
-      { to: '/login', label: 'Company Sign In' },
+      { to: '/login', label: 'Sign In' },
       { to: '/onboarding', label: 'Create Workspace' },
       { to: '/app/overview', label: 'Open Dashboard' },
     ],
@@ -42,10 +43,10 @@ const FOOTER_GROUPS = [
   {
     title: 'Product',
     links: [
-      { to: '/', label: 'Agent Overview' },
-      { to: '/platform', label: 'Capabilities' },
+      { to: '/', label: 'Overview' },
+      { to: '/platform', label: 'How it works' },
       { to: '/integrations', label: 'Integrations' },
-      { to: '/#plans', label: 'Pricing' },
+      { to: '/#plans', label: 'Plans' },
     ],
   },
   {
@@ -71,7 +72,6 @@ const SAFETY = [
   'A person approves every message',
   'A failed message is retried only when you choose',
   'Every send starts as a test run',
-  'WhatsApp: Green-API or Meta Cloud API',
 ]
 
 export function PublicLayout() {
@@ -116,6 +116,13 @@ export function PublicLayout() {
 
       <header className="public-nav-wrapper">
         <nav className="public-nav-pill" aria-label="Primary navigation">
+          <PublicBrand />
+          <div className="public-nav-links">
+            {NAV_LINKS.map((link) => (
+              <Link key={link.to} to={link.to} aria-current={pathname === link.to ? 'page' : undefined}>{link.label}</Link>
+            ))}
+          </div>
+          <NavActions />
           <button
             ref={triggerRef}
             type="button"
@@ -128,13 +135,6 @@ export function PublicLayout() {
             <List size={19} weight="bold" aria-hidden="true" />
             <span>Menu</span>
           </button>
-          <PublicBrand />
-          <div className="public-nav-links">
-            {NAV_LINKS.map((link) => (
-              <Link key={link.to} to={link.to} aria-current={pathname === link.to ? 'page' : undefined}>{link.label}</Link>
-            ))}
-          </div>
-          <NavActions />
         </nav>
       </header>
 
@@ -148,7 +148,7 @@ export function PublicLayout() {
         </ErrorBoundary>
       </main>
 
-      {isAuth ? null : <PublicFooter />}
+      {isAuth ? null : <><ClosingCall /><PublicFooter /></>}
       <div ref={curtainRef} className="page-transition-curtain" aria-hidden="true">
         <PayPulseMark size={64} />
       </div>
@@ -210,6 +210,8 @@ function PublicMenu({ pathname, onClose }: { pathname: string; onClose: () => vo
     <div className="public-menu-overlay open" data-lenis-prevent onKeyDown={onKeyDown}>
       <section ref={panelRef} className="public-menu-panel" role="dialog" aria-modal="true" aria-label="PayPulse navigation">
         <header className="public-menu-header">
+          <PublicBrand className="public-menu-brand" />
+          <NavActions />
           <button
             ref={closeRef}
             type="button"
@@ -220,8 +222,6 @@ function PublicMenu({ pathname, onClose }: { pathname: string; onClose: () => vo
             <X size={19} weight="bold" aria-hidden="true" />
             <span>Close</span>
           </button>
-          <PublicBrand className="public-menu-brand" />
-          <NavActions />
         </header>
 
         <div className="public-menu-content">
@@ -278,62 +278,43 @@ function PublicMenu({ pathname, onClose }: { pathname: string; onClose: () => vo
   )
 }
 
+function ClosingCall() {
+  return (
+    <section className="closing">
+      <Reveal className="container-editorial closing-inner">
+        <h2>Give PayPulse the returns. <span>Keep the final say.</span></h2>
+        <div>
+          <p>Add your borrowers, choose your WhatsApp channel and review your first draft.</p>
+          <PillLink to="/onboarding">Get Started</PillLink>
+        </div>
+      </Reveal>
+    </section>
+  )
+}
+
 function PublicFooter() {
   return (
-    <footer className="site-footer flint-footer">
-      <div className="container-editorial footer-container">
-        <div className="footer-grid">
-          <div className="footer-brand-block">
-            <div className="site-footer-brand">
-              <PayPulseMark size={44} />
-              <span>PayPulse</span>
-            </div>
-            <p className="footer-description">
-              Agentic loan-return operations for lending teams. WhatsApp-native, and always gated by a human approval step.
-            </p>
-            <div className="status-pill status-emerald footer-status-pill">
-              <span className="pulse-dot pulse-dot-bright" />
-              <span>Approval gate always on</span>
-            </div>
+    <footer className="site-footer">
+      <div className="container-editorial">
+        <div className="foot-top">
+          <div className="foot-brand">
+            <span className="site-footer-brand"><PayPulseMark size={40} /> PayPulse</span>
+            <p>Loan reminders on WhatsApp that your team approves first.</p>
           </div>
-          <nav className="footer-nav-columns" aria-label="Footer navigation">
+          <nav className="foot-nav" aria-label="Footer navigation">
             {FOOTER_GROUPS.map((group) => (
-              <div key={group.title} className="footer-link-group">
-                <h2 className="footer-group-title">{group.title}</h2>
-                <div className="footer-link-list">
-                  {group.links.map((link) => (
-                    <Link key={link.label} className="footer-link" to={link.to}>
-                      {link.label}
-                    </Link>
-                  ))}
-                </div>
+              <div key={group.title}>
+                <h2>{group.title}</h2>
+                {group.links.map((link) => <Link key={link.label} className="footer-link" to={link.to}>{link.label}</Link>)}
               </div>
             ))}
           </nav>
         </div>
-
-        <section className="footer-safety" aria-label="Safety rules">
-          <h2 className="footer-safety-title">Always true</h2>
-          <div className="footer-safety-list">
-            {SAFETY.map((rule) => (
-              <div key={rule} className="footer-safety-item">
-                <span className="footer-safety-dot" />
-                <span>{rule}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <Reveal className="footer-wordmark-band">
-          <span className="footer-wordmark" aria-hidden="true">
-            PayPulse
-          </span>
-        </Reveal>
-
-        <div className="footer-bottom">
-          <span>© {YEAR} PayPulse. Loan recovery your team approves.</span>
-          <span>Every live message needs a person's approval</span>
-        </div>
+        <ul className="foot-rules" aria-label="Safety rules">
+          {SAFETY.map((rule) => <li key={rule}><Check size={15} weight="bold" aria-hidden="true" /> {rule}</li>)}
+        </ul>
+        <span className="foot-wordmark" aria-hidden="true">PayPulse</span>
+        <p className="foot-legal">© {YEAR} PayPulse</p>
       </div>
     </footer>
   )

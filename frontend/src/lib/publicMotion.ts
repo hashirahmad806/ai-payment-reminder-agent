@@ -45,9 +45,9 @@ export function useSmoothScroll(pathname: string) {
 }
 
 const FILL = '.btn-pill, .btn-secondary-link, .fill-hover'
-const TILT = '.flint-problem-card, .flint-plan-card'
+const TILT = '.flint-plan-card'
 const MAX_TILT = 5
-const SPOTLIGHT = '.bento-asymmetric > *, .flint-plan-card'
+const SPOTLIGHT = '.flint-plan-card'
 
 /** Hover fills grow from the edge the pointer crossed; proof tiles are lit under the pointer; cards lean towards it. */
 export function usePointerEffects() {

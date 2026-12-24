@@ -54,7 +54,6 @@ export function SolutionsPage() {
                     <h2>{profile.title}</h2>
                     <p>{profile.tagline}</p>
                   </div>
-                  <StatusPill tone="info">Example set-up</StatusPill>
                 </div>
                 <dl className="solutions-kpi-grid">
                   {profile.facts.map((fact) => (
@@ -64,7 +63,7 @@ export function SolutionsPage() {
                 <ol className="solutions-workflow-list">
                   {profile.workflow.map((text, index) => (
                     <li key={text} className="solutions-workflow-item">
-                      <span className="solutions-workflow-index">0{index + 1}</span>
+                      <span className="solutions-workflow-index">{index + 1}</span>
                       <span>{text}</span>
                     </li>
                   ))}
@@ -80,7 +79,6 @@ export function SolutionsPage() {
                   <h2>See how a reminder changes with the due date.</h2>
                   <p>Choose a moment to preview a respectful message for {profile.title.toLowerCase()}.</p>
                 </div>
-                <span className="solutions-cadence-safety">Approval always required</span>
               </div>
               <div className="solutions-cadence-tabs" role="group" aria-label="Choose a moment">
                 {CADENCE.map((item, index) => (

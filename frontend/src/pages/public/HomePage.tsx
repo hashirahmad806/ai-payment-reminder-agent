@@ -1,17 +1,17 @@
 import {
-  ArrowDown, ArrowRight, Check, PaperPlaneTilt, Pause, Play, Plus, ShieldCheck, Table,
+  ArrowDown, ArrowRight, Check, PaperPlaneTilt, Pause, Play, Plus, ShieldCheck,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  bucketPill, COMPANIES, FAQ_ITEMS, LOAN_FILTERS, MARQUEE, PLANS, ROLES, SCENARIOS,
+  bucketPill, COMPANIES, DELIVERY_STAGES, FAQ_ITEMS, LOAN_FILTERS, MARQUEE, PLANS, ROLES, SCENARIOS,
   type Bucket,
 } from '../../components/public/publicData'
 import { Lens } from '../../components/public/Lens'
 import { MotionToggle } from '../../components/public/MotionToggle'
 import { loanFace } from '../../components/public/story/cardArt'
 import { SceneStage } from '../../components/public/story/SceneStage'
-import { CheckList, Eyebrow, PillLink, Reveal, SectionHead, StatusPill } from '../../components/public/PublicPrimitives'
+import { CheckList, PillLink, Reveal, SectionHead, StatusPill } from '../../components/public/PublicPrimitives'
 
 const loadScene = () => import('../../components/public/story/ledgerScene')
 const STILL = [COMPANIES[1].loans[0], COMPANIES[0].loans[1], COMPANIES[0].loans[0]].map((loan) => loanFace(loan, 'PKR'))
@@ -53,7 +53,6 @@ export function HomePage() {
       <Roles />
       <Plans />
       <Faq />
-      <ClosingCall />
     </div>
   )
 }
@@ -177,30 +176,44 @@ function WorksWithBand() {
 
 function Problem() {
   return (
-    <section className="flint-section flint-problem-section" id="problem">
-      <div className="container-editorial">
-        <SectionHead title="Why loan returns keep stalling.">
-          Lending teams do not lack effort. They lack a clean loop between the loan book, the borrower conversation and proof
-          that a message arrived.
-        </SectionHead>
-        <Reveal className="flint-problem-grid" stagger>
-          <article className="flint-problem-card flint-problem-card-lead">
-            <span className="flint-problem-number">01</span>
-            <h3>The ledger and the conversation drift apart.</h3>
-            <p>Due dates live in a spreadsheet, reminders live on a phone and delivery proof lives somewhere else. Matching them takes the whole morning.</p>
-            <div className="flint-problem-foot"><Table size={17} weight="bold" aria-hidden="true" /> Loan book, message and receipt in one place</div>
-          </article>
-          <article className="flint-problem-card">
-            <span className="flint-problem-number">02</span>
-            <h3>Generic messages strain relationships.</h3>
-            <p>Borrowers respond to respect and precision. A blast that gets the amount or the date wrong creates arguments, not payments.</p>
-          </article>
-          <article className="flint-problem-card">
-            <span className="flint-problem-number">03</span>
-            <h3>“Sent” is not the same as delivered.</h3>
-            <p>Accepted, delivered and answered are three different things. PayPulse never hides that behind one green tick.</p>
-          </article>
-        </Reveal>
+    <section className="flint-section gap-section" id="problem">
+      <div className="container-editorial gap-layout">
+        <div className="gap-intro">
+          <h2 className="flint-section-title">Why loan returns keep stalling.</h2>
+          <p className="flint-section-subtitle">
+            Lending teams do not lack effort. The loan book, the conversation and the proof of delivery live in three places.
+          </p>
+        </div>
+        <div className="gap-list">
+          <Reveal className="gap-item">
+            <div>
+              <h3>The loan book and the chat drift apart.</h3>
+              <p>Due dates sit in a spreadsheet and reminders sit on a phone. Matching them takes the whole morning.</p>
+            </div>
+            <div className="gap-art" aria-hidden="true">
+              <span className="gap-row font-mono"><b>IMF-2041</b><b>PKR 68,500</b><b>28 Nov</b></span>
+              <span className="gap-bubble">Did Tariq pay this one?</span>
+            </div>
+          </Reveal>
+          <Reveal className="gap-item">
+            <div>
+              <h3>One wrong amount starts an argument.</h3>
+              <p>Borrowers answer respect and precision. A copied message with an old figure brings a dispute, not a payment.</p>
+            </div>
+            <div className="gap-art" aria-hidden="true">
+              <span className="gap-bubble is-sent">Your payment of <s className="font-mono">PKR 86,500</s> <b className="font-mono">PKR 68,500</b> is due.</span>
+            </div>
+          </Reveal>
+          <Reveal className="gap-item">
+            <div>
+              <h3>“Sent” is not the same as delivered.</h3>
+              <p>A message can leave your phone and never arrive. Without a receipt, nobody knows who was really told.</p>
+            </div>
+            <div className="gap-art" aria-hidden="true">
+              <ol className="gap-track"><li className="is-done">Sent</li><li>Delivered</li><li>Read</li></ol>
+            </div>
+          </Reveal>
+        </div>
       </div>
     </section>
   )
@@ -233,7 +246,7 @@ function Simulator() {
   return (
     <div className="bezel-dark-inner">
       <div className="sim-header">
-        <Eyebrow dark><span className="pulse-dot pulse-dot-bright" /> <span>Agent at work</span></Eyebrow>
+        <strong className="sim-title"><span className="pulse-dot pulse-dot-bright" /> Agent at work</strong>
         <span className="sim-hint">Try an example</span>
       </div>
       <div className="sim-body">
@@ -297,116 +310,69 @@ function Coverage() {
   return (
     <section className="flint-section flint-bento-section">
       <div className="container-editorial">
-        <SectionHead title="One system for borrowers, loan returns and multi-company control.">
-          Try the examples below. They use sample records and show how each company tracks payments, approvals and delivery.
+        <SectionHead title="A private loan book for each company.">
+          Switch company to see how borrowers, amounts and reminders stay apart. These are sample records.
         </SectionHead>
-        <Reveal className="bento-asymmetric" stagger>
-          <div className="bezel-outer span-8">
-            <div className="bezel-inner bento-card-pad">
-              <div>
-                <div className="site-row-between bento-head">
-                  <div>
-                    <span className="site-kicker">Sample ledger</span>
-                    <h3>{company.name}</h3>
-                  </div>
-                  <div className="site-filter-row" role="group" aria-label="Filter sample payments">
-                    {LOAN_FILTERS.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`status-pill fill-hover ${filter === item.id ? 'status-emerald' : 'status-neutral'}`}
-                        aria-pressed={filter === item.id}
-                        onClick={() => setFilter(item.id)}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="data-table-wrap sample-table" tabIndex={0} role="region" aria-label="Sample payments">
-                  <table className="ledger-table">
-                    <thead><tr><th>Borrower</th><th>Invoice</th><th>Amount</th><th>Due date</th><th>Status</th></tr></thead>
-                    <tbody key={`${companyId}-${filter}`} className="site-swap">
-                      {loans.map((loan) => {
-                        const pill = bucketPill(loan)
-                        return (
-                          <tr key={loan.invoice}>
-                            <td><strong>{loan.borrower}</strong><small className="font-mono">{loan.phone}</small></td>
-                            <td className="font-mono">{loan.invoice}</td>
-                            <td className="font-mono"><strong>{money(loan.amount, company.currency)}</strong></td>
-                            <td className="font-mono">{loan.due}</td>
-                            <td><StatusPill tone={pill.tone}>{pill.label}</StatusPill></td>
-                          </tr>
-                        )
-                      })}
-                      {loans.length === 0 ? <tr><td colSpan={5}>No sample payments here.</td></tr> : null}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <p className="bento-foot">Every amount and date a reminder uses comes from a row like these.</p>
+        <Reveal className="book">
+          <div className="book-companies" role="group" aria-label="Choose a sample company">
+            {COMPANIES.map((item) => (
+              <button key={item.id} type="button" aria-pressed={item.id === companyId} onClick={() => setCompanyId(item.id)}>
+                {item.name}
+              </button>
+            ))}
+          </div>
+          <div className="book-body">
+            <dl className="book-facts" aria-live="polite">
+              <div><dt>Borrowers</dt><dd className="font-mono tabular-nums">{company.borrowers}</dd></div>
+              <div><dt>Late now</dt><dd className="font-mono tabular-nums">{overdue}</dd></div>
+              <div><dt>Sends through</dt><dd>{company.sender}</dd></div>
+            </dl>
+            <div className="book-filters" role="group" aria-label="Filter sample payments">
+              {LOAN_FILTERS.map((item) => (
+                <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="data-table-wrap sample-table" tabIndex={0} role="region" aria-label="Sample payments">
+              <table className="ledger-table">
+                <thead><tr><th>Borrower</th><th>Invoice</th><th>Amount</th><th>Due date</th><th>Status</th></tr></thead>
+                <tbody key={`${companyId}-${filter}`} className="site-swap">
+                  {loans.map((loan) => {
+                    const pill = bucketPill(loan)
+                    return (
+                      <tr key={loan.invoice}>
+                        <td><strong>{loan.borrower}</strong><small className="font-mono">{loan.phone}</small></td>
+                        <td className="font-mono">{loan.invoice}</td>
+                        <td className="font-mono"><strong>{money(loan.amount, company.currency)}</strong></td>
+                        <td className="font-mono">{loan.due}</td>
+                        <td><StatusPill tone={pill.tone}>{pill.label}</StatusPill></td>
+                      </tr>
+                    )
+                  })}
+                  {loans.length === 0 ? <tr><td colSpan={5}>No sample payments here.</td></tr> : null}
+                </tbody>
+              </table>
             </div>
           </div>
+        </Reveal>
 
-          <div className="bezel-dark-outer span-4">
-            <div className="bezel-dark-inner bento-card-pad">
-              <div>
-                <Eyebrow dark>Strict guardrail</Eyebrow>
-                <h3 className="bento-dark-title">Zero unapproved messages leave your company.</h3>
-                <p>Every draft waits until someone on your team checks the recipient, the amount and the words.</p>
-              </div>
-              <div className="bento-policy">
-                <div><span>Sending rule</span><span className="font-mono">Always on</span></div>
-                <strong>A person approves every message</strong>
-                <small>A test run is offered before every real WhatsApp send.</small>
-              </div>
+        <Reveal className="proof-pair" stagger>
+          <div className="proof-hold">
+            <h3>Nothing leaves without a person.</h3>
+            <p>Every draft stops until someone on your team checks the borrower, the amount and the words.</p>
+            <div className="proof-hold-art" aria-hidden="true">
+              <span>Reminder to Tariq Mehmood</span>
+              <i />
+              <b>Waiting for you</b>
             </div>
           </div>
-
-          <div className="bezel-outer span-5">
-            <div className="bezel-inner bento-card-pad">
-              <div>
-                <span className="site-kicker">Delivery integrity</span>
-                <h3>Honest tracking from queued to read.</h3>
-                <p>A message that was only accepted is never shown as delivered.</p>
-                <ul className="bento-states">
-                  <li><span>1. Queued, not confirmed</span><StatusPill tone="warning">Accepted</StatusPill></li>
-                  <li><span>2. Sent, then delivered</span><StatusPill tone="emerald">Receipt</StatusPill></li>
-                  <li><span>3. Failed</span><StatusPill tone="danger">With the reason</StatusPill></li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <div className="bezel-outer span-7">
-            <div className="bezel-inner bento-card-pad">
-              <div>
-                <span className="site-kicker">Multi-company workspace</span>
-                <h3>Each company runs its own private dashboard.</h3>
-                <div className="site-choice-row" role="group" aria-label="Choose a sample company">
-                  {COMPANIES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`btn-secondary-link ${item.id === companyId ? 'is-chosen' : ''}`}
-                      aria-pressed={item.id === companyId}
-                      onClick={() => setCompanyId(item.id)}
-                    >
-                      {item.name}
-                    </button>
-                  ))}
-                </div>
-                <dl className="bento-tenant-metrics" aria-live="polite">
-                  <div><dt>Borrowers</dt><dd className="font-mono">{company.borrowers}</dd></div>
-                  <div><dt>Overdue</dt><dd className="font-mono">{overdue}</dd></div>
-                  <div><dt>WhatsApp channel</dt><dd>{company.sender}</dd></div>
-                </dl>
-              </div>
-              <div className="site-row-between">
-                <p className="bento-foot">Borrowers, history and access stay separate for each company.</p>
-                <PillLink to="/onboarding" tone="dark" className="is-small">Create yours</PillLink>
-              </div>
-            </div>
+          <div className="proof-receipts">
+            <h3>Receipts you can trust.</h3>
+            <p>A message that was only accepted is never shown as delivered. If it fails, you see the reason.</p>
+            <ol className="proof-steps">
+              {DELIVERY_STAGES.map((stage) => <li key={stage.label}>{stage.label}</li>)}
+            </ol>
           </div>
         </Reveal>
       </div>
@@ -418,40 +384,20 @@ function Roles() {
   const [roleId, setRoleId] = useState(ROLES[0].id)
   const role = ROLES.find((item) => item.id === roleId)!
   return (
-    <section className="flint-section flint-roles-section">
+    <section className="flint-section roles-section">
       <div className="container-editorial">
-        <Reveal className="bezel-outer">
-          <div className="bezel-inner site-roles">
-            <div className="site-row-between">
-              <div>
-                <Eyebrow>Built for every role</Eyebrow>
-                <h2>How your lending team uses PayPulse daily</h2>
-              </div>
-              <div className="site-choice-row" role="group" aria-label="Choose a role">
-                {ROLES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`btn-secondary-link ${item.id === roleId ? 'is-chosen-dark' : ''}`}
-                    aria-pressed={item.id === roleId}
-                    onClick={() => setRoleId(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div key={role.id} className="role-split-responsive site-swap">
-              <div>
-                <h3>{role.headline}</h3>
-                <CheckList items={role.bullets} />
-              </div>
-              <div className="site-metric">
-                <span>{role.metric}</span>
-                <strong className="font-mono">{role.value}</strong>
-                <PillLink to="/onboarding" className="is-wide">Create workspace</PillLink>
-              </div>
-            </div>
+        <h2 className="flint-section-title">What your team does with it each day.</h2>
+        <Reveal className="roles-layout">
+          <div className="roles-tabs" role="group" aria-label="Choose a role">
+            {ROLES.map((item) => (
+              <button key={item.id} type="button" aria-pressed={item.id === roleId} onClick={() => setRoleId(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div key={role.id} className="roles-panel site-swap">
+            <h3>{role.headline}</h3>
+            <CheckList items={role.bullets} />
           </div>
         </Reveal>
       </div>
@@ -470,10 +416,10 @@ function Plans() {
           {PLANS.map((plan) => (
             <article key={plan.name} className={`flint-plan-card ${plan.featured ? 'flint-plan-card-featured' : ''}`}>
               <div className="flint-plan-top">
-                <Eyebrow dark={plan.featured}>{plan.eyebrow}</Eyebrow>
                 <h3>{plan.name}</h3>
+                <span className="plan-for">{plan.audience}</span>
                 <p>{plan.text}</p>
-                <div className="flint-plan-price">Custom <span>{plan.unit}</span></div>
+                <div className="flint-plan-price">Custom price <span>{plan.unit}</span></div>
               </div>
               <ul className="flint-plan-features">
                 {plan.features.map((feature) => (
@@ -495,8 +441,7 @@ function Faq() {
     <section className="flint-section flint-faq-section" id="faq">
       <div className="container-editorial flint-faq-grid">
         <Reveal>
-          <Eyebrow>Common questions</Eyebrow>
-          <h2 className="flint-section-title">Why teams choose an agent, not another bot.</h2>
+          <h2 className="flint-section-title">Questions lenders ask us.</h2>
           <p className="flint-section-subtitle site-faq-lead">
             Any AI can write a reminder. What matters is whether it can work safely inside a lending team.
           </p>
@@ -521,27 +466,6 @@ function Faq() {
           ))}
         </Reveal>
       </div>
-    </section>
-  )
-}
-
-function ClosingCall() {
-  return (
-    <section className="flint-final-cta">
-      <Reveal className="container-editorial flint-final-cta-inner">
-        <div>
-          <Eyebrow dark>Ready when your team is</Eyebrow>
-          <h2>Give PayPulse the returns.<br />Keep the final say.</h2>
-          <p>Add your borrowers, choose your WhatsApp channel and review your first draft.</p>
-        </div>
-        <div className="flint-final-cta-actions">
-          <PillLink to="/onboarding">Get Started</PillLink>
-          <Link to="/platform" className="btn-pill btn-pill-ghost">
-            <span>See how it works</span>
-            <ArrowRight size={16} weight="bold" aria-hidden="true" />
-          </Link>
-        </div>
-      </Reveal>
     </section>
   )
 }

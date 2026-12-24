@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import tokens from './tokens.css?raw'
 
-const sheets = import.meta.glob<string>(['./design.css', './site.css', './story.css', './workspace.css'], {
+const sheets = import.meta.glob<string>(['./design.css', './site.css', './story.css', './sections.css', './workspace.css'], {
   query: '?raw',
   import: 'default',
   eager: true,

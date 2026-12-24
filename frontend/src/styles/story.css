@@ -69,8 +69,8 @@
     .lens { animation: standUp linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
   }
   /* Cards lean towards the mouse. The separate rotate property leaves the scroll-in movement alone. */
-  .flint-problem-grid, .flint-plan-grid { perspective: 1100px; }
-  .flint-problem-card, .flint-plan-card { rotate: var(--tilt-x, 0) var(--tilt-y, 0) 0.001 var(--tilt, 0deg); }
+  .flint-plan-grid { perspective: 1100px; }
+  .flint-plan-card { rotate: var(--tilt-x, 0) var(--tilt-y, 0) 0.001 var(--tilt, 0deg); }
 }
 @keyframes standUp { from { transform: rotateX(26deg) scale(0.93); } to { transform: none; } }
 
@@ -83,7 +83,7 @@
   .story-hero .story-lead { margin-bottom: 20px; }
   /* Keeps the words readable where they pass over the picture. */
   .story-panel > .container-editorial { position: relative; }
-  .story-panel > .container-editorial::before { content: ''; position: absolute; inset: -56px 0 -36px; z-index: 0; background: linear-gradient(to bottom, transparent, var(--color-obsidian-deep) 34%); }
+  .story-panel > .container-editorial::before { content: ''; position: absolute; inset: -56px 0 -110px; z-index: 0; background: linear-gradient(to bottom, transparent, var(--color-obsidian-deep) 90px calc(100% - 100px), transparent); }
   .story-copy { position: relative; }
   .story-still { top: 12%; right: 50%; width: 260px; height: 300px; translate: 50% 0; }
   .review-body { grid-template-columns: minmax(0, 1fr); }

@@ -24,10 +24,6 @@ export function Reveal({
   )
 }
 
-export function Eyebrow({ children, dark = false }: { children: ReactNode; dark?: boolean }) {
-  return <span className={`eyebrow-pill ${dark ? 'eyebrow-pill-dark' : ''}`}>{children}</span>
-}
-
 export function StatusPill({ tone, children }: { tone: StatusTone; children: ReactNode }) {
   return <span className={`status-pill status-${tone}`}>{children}</span>
 }
