@@ -5,15 +5,17 @@ import {
   EnvelopeSimple,
   Eye,
   EyeSlash,
+  Key,
   LockKey,
   ShieldCheck,
   User,
 } from '@phosphor-icons/react'
-import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../../lib/api'
+import { codeFromPaste, readSignUpPass } from '../../lib/signUpLink'
+import { workspaceApi } from '../../lib/workspaceApi'
 import { useAuth } from '../../state/AuthContext'
-import { AccessKeyField } from '../../components/auth/AccessKeyField'
 import { AuthShell } from '../../components/auth/AuthShell'
 
 function getErrorMessage(error: unknown): string {
@@ -22,7 +24,31 @@ function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.'
 }
 
+type Pass = 'activate' | 'invite' | 'owner'
+
+const PASSES: Record<Pass, { choice: string; label: string; hint: string; missing: string }> = {
+  activate: {
+    choice: 'New company',
+    label: 'Activation link',
+    hint: 'PayPulse is by invitation. Paste the link the PayPulse owner sent you.',
+    missing: 'Paste your activation link.',
+  },
+  invite: {
+    choice: 'Join my team',
+    label: 'Team invitation',
+    hint: 'Paste the invitation your company sent you.',
+    missing: 'Paste your team invitation.',
+  },
+  owner: {
+    choice: 'Website owner',
+    label: 'Server key',
+    hint: 'The APP_API_KEY value from your server settings. It is used once and not saved.',
+    missing: 'Enter the server key.',
+  },
+}
+
 interface FieldErrors {
+  pass?: string
   fullName?: string
   email?: string
   password?: string
@@ -52,7 +78,13 @@ const AI_ENGINES = [
 
 export function OnboardingPage() {
   const navigate = useNavigate()
-  const { register } = useAuth()
+  const { register, config } = useAuth()
+  const { hash } = useLocation()
+  const [linked] = useState(() => readSignUpPass(hash))
+  const [pass, setPass] = useState<Pass>(linked?.kind ?? 'activate')
+  const [passValue, setPassValue] = useState(linked?.code ?? '')
+  const [hasAccount, setHasAccount] = useState(false)
+  const joining = pass === 'invite'
 
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -70,8 +102,36 @@ export function OnboardingPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
 
+  // A link already says who it is for, so fill that in.
+  useEffect(() => {
+    if (linked?.kind !== 'activate') return
+    let active = true
+    workspaceApi
+      .checkActivation(config, linked.code)
+      .then((details) => {
+        if (!active) return
+        setEmail(details.email)
+        setCompanyName((current) => current || (details.company_name ?? ''))
+        setHasAccount(details.has_account)
+      })
+      .catch((error: unknown) => {
+        if (active) setFormError(getErrorMessage(error))
+      })
+    return () => {
+      active = false
+    }
+  }, [config, linked])
+
+  function choosePass(next: Pass) {
+    setPass(next)
+    setPassValue(next === linked?.kind ? linked.code : '')
+    setFormError(null)
+    setFieldErrors({})
+  }
+
   function validate(): FieldErrors {
     const next: FieldErrors = {}
+    if (!passValue.trim()) next.pass = PASSES[pass].missing
     if (!fullName.trim()) next.fullName = 'Full name is required.'
     const trimmedEmail = email.trim()
     if (!trimmedEmail) next.email = 'Work email is required.'
@@ -80,7 +140,7 @@ export function OnboardingPage() {
     else if (password.length < 8) next.password = 'Password must be at least 8 characters.'
     if (!confirmPassword) next.confirmPassword = 'Please confirm your password.'
     else if (password && confirmPassword !== password) next.confirmPassword = 'Passwords do not match.'
-    if (!companyName.trim()) next.companyName = 'Company name is required.'
+    if (!joining && !companyName.trim()) next.companyName = 'Company name is required.'
     return next
   }
 
@@ -93,16 +153,18 @@ export function OnboardingPage() {
 
     setSubmitting(true)
     try {
-      await register({
-        email: email.trim(),
-        password,
-        full_name: fullName.trim(),
+      const code = codeFromPaste(passValue)
+      const person = { email: email.trim(), password, full_name: fullName.trim() }
+      const company = {
         company_name: companyName.trim(),
         lending_type: lendingType,
         currency,
         whatsapp_provider: whatsappProvider,
         ai_provider: aiProvider,
-      })
+      }
+      if (joining) await register({ ...person, invite_token: code })
+      else if (pass === 'owner') await register({ ...person, ...company }, passValue.trim())
+      else await register({ ...person, ...company, activation_code: code })
       navigate('/app/overview')
     } catch (error: unknown) {
       setFormError(getErrorMessage(error))
@@ -112,6 +174,7 @@ export function OnboardingPage() {
   }
 
   const errorSummary = [
+    fieldErrors.pass,
     fieldErrors.fullName,
     fieldErrors.email,
     fieldErrors.password,
@@ -126,13 +189,61 @@ export function OnboardingPage() {
       eyebrow="Workspace setup"
       title="Register your company loan dashboard."
       lead="Create a workspace for your borrowers, payments and reminders. You can invite teammates and connect WhatsApp afterwards."
-      cardTitle="Create your workspace"
-      cardText="Start with the essentials. You can change these later."
+      cardTitle={joining ? 'Join your team' : 'Create your workspace'}
+      cardText={joining ? 'Create your account to join your company.' : 'Start with the essentials. You can change these later.'}
       errors={errorSummary}
     >
-            <AccessKeyField />
-
+            {hasAccount ? (
+              <p role="status" className="mt-5 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] px-4 py-3 text-sm text-[var(--color-warning-ink)]">
+                {email} already has an account. <Link to="/login" className="font-semibold underline">Sign in</Link>, open{' '}
+                <Link to="/workspaces" className="font-semibold underline">Your workspaces</Link>, and paste this link there.
+              </p>
+            ) : null}
             <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)} noValidate>
+              <fieldset>
+                <legend className="site-label">I am signing up as</legend>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(Object.keys(PASSES) as Pass[]).map((item) => (
+                    <label
+                      key={item}
+                      className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--color-primary)] ${
+                        pass === item
+                          ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)]'
+                          : 'border-[var(--color-border)] text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-subtle)]'
+                      }`}
+                    >
+                      <input type="radio" name="sign-up-as" className="sr-only" checked={pass === item} onChange={() => choosePass(item)} />
+                      {PASSES[item].choice}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="space-y-2">
+                <label htmlFor="reg-pass" className="site-label">
+                  <Key size={15} weight="bold" />
+                  {PASSES[pass].label}
+                </label>
+                <input
+                  key={pass}
+                  id="reg-pass"
+                  type={pass === 'owner' ? 'password' : 'text'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                  value={passValue}
+                  onChange={(event) => {
+                    setPassValue(event.target.value)
+                    if (fieldErrors.pass) setFieldErrors((c) => ({ ...c, pass: undefined }))
+                  }}
+                  aria-invalid={Boolean(fieldErrors.pass)}
+                  aria-describedby={fieldErrors.pass ? 'reg-pass-hint reg-pass-error' : 'reg-pass-hint'}
+                  className="form-control font-mono"
+                />
+                <p id="reg-pass-hint" className="text-xs leading-5 text-[var(--color-ink-muted)]">{PASSES[pass].hint}</p>
+                {fieldErrors.pass && <p id="reg-pass-error" className="text-xs leading-5 text-[var(--color-danger)]">{fieldErrors.pass}</p>}
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2 sm:col-span-2">
                   <label htmlFor="reg-full-name" className="site-label">
@@ -257,7 +368,7 @@ export function OnboardingPage() {
                 </div>
               </div>
 
-              <div className="border-t border-[var(--color-border)] pt-4">
+              {joining ? null : <div className="border-t border-[var(--color-border)] pt-4">
                 <p className="mb-4 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-ink-muted)]">
                   Company profile
                 </p>
@@ -350,10 +461,10 @@ export function OnboardingPage() {
                     is marked live until it is.
                   </span>
                 </p>
-              </div>
+              </div>}
 
               <button type="submit" className="btn-pill btn-pill-primary auth-submit" disabled={submitting} aria-busy={submitting}>
-                <span>Create workspace</span>
+                <span>{joining ? 'Join workspace' : 'Create workspace'}</span>
                 <span className="btn-icon-nest">
                   {submitting ? <CircleNotch size={15} weight="bold" className="animate-spin" /> : <ArrowUpRight size={15} weight="bold" />}
                 </span>

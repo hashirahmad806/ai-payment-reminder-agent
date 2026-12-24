@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     Boolean,
     Index,
+    text,
 )
 
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -150,6 +151,23 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, index=True)
 
 
+class ActivationLink(Base):
+    """One-time permission for a client to create a workspace. Only the code's hash is kept."""
+
+    __tablename__ = "activation_links"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    company_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    company_id: Mapped[str | None] = mapped_column(ForeignKey("companies.id"), nullable=True)
+
+
 class Customer(Base):
     """Customer/borrower record."""
 
@@ -185,7 +203,7 @@ class Payment(Base):
         index=True,
     )
 
-    invoice_number: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    invoice_number: Mapped[str] = mapped_column(String(50), nullable=False)
     amount: Mapped[float] = mapped_column(Float, nullable=False)
     currency: Mapped[str] = mapped_column(String(10), nullable=False)
     due_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -200,6 +218,15 @@ class Payment(Base):
         CheckConstraint("status IN ('pending', 'paid', 'overdue')", name="check_payment_status"),
         Index("ix_payments_company_status", "company_id", "status"),
         Index("ix_payments_company_customer", "company_id", "customer_id"),
+        Index("uq_payments_company_invoice", "company_id", "invoice_number", unique=True),
+        # Older rows have no company, and a plain unique index treats every NULL as different.
+        Index(
+            "uq_payments_unassigned_invoice",
+            "invoice_number",
+            unique=True,
+            sqlite_where=text("company_id IS NULL"),
+            postgresql_where=text("company_id IS NULL"),
+        ),
     )
 
 

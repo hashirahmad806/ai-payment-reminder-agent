@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
+import { codeFromPaste } from '../lib/signUpLink'
 import { workspaceApi } from '../lib/workspaceApi'
 import { useAuth } from '../state/AuthContext'
 
@@ -21,6 +22,8 @@ export function WorkspacesPage() {
     currency: 'PKR',
   })
   const [inviteToken, setInviteToken] = useState('')
+  const [activationCode, setActivationCode] = useState('')
+  const isOwner = auth.user?.is_platform_owner === true
 
   function openWorkspace(id: string) {
     auth.setActiveWorkspaceId(id)
@@ -34,6 +37,7 @@ export function WorkspacesPage() {
     try {
       const response = await workspaceApi.createWorkspace(auth.config, {
         name: form.name.trim(),
+        ...(isOwner ? {} : { activation_code: codeFromPaste(activationCode) }),
         lending_type: form.lending_type,
         currency: form.currency.trim().toUpperCase(),
       })
@@ -52,7 +56,7 @@ export function WorkspacesPage() {
     setError(null)
     setBusy(true)
     try {
-      await auth.acceptInvitation(inviteToken.trim())
+      await auth.acceptInvitation(codeFromPaste(inviteToken))
       navigate('/app/overview')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to accept this invitation.')
@@ -155,6 +159,19 @@ export function WorkspacesPage() {
               <h2 className="text-base font-bold text-[var(--color-ink)]">Create a workspace</h2>
             </div>
             <form className="mt-5 space-y-4" onSubmit={(event) => void handleCreate(event)}>
+              {isOwner ? null : (
+                <label className="block text-xs font-semibold text-[var(--color-ink-secondary)]">
+                  Activation link
+                  <input
+                    required
+                    autoComplete="off"
+                    value={activationCode}
+                    onChange={(event) => setActivationCode(event.target.value)}
+                    className="form-control mt-1.5 font-mono"
+                    placeholder="Paste the link you were sent"
+                  />
+                </label>
+              )}
               <label className="block text-xs font-semibold text-[var(--color-ink-secondary)]">
                 Company name
                 <input
@@ -214,13 +231,13 @@ export function WorkspacesPage() {
             </p>
             <form className="mt-5 space-y-4" onSubmit={(event) => void handleJoin(event)}>
               <label className="block text-xs font-semibold text-[var(--color-ink-secondary)]">
-                Invitation token
+                Invitation link
                 <input
                   required
                   value={inviteToken}
                   onChange={(event) => setInviteToken(event.target.value)}
                   className="form-control mt-1.5 font-mono"
-                  placeholder="Paste invitation token"
+                  placeholder="Paste the link you were sent"
                 />
               </label>
               <Button type="submit" variant="secondary" disabled={busy || !inviteToken.trim()}>

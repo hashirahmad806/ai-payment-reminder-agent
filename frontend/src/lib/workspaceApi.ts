@@ -1,6 +1,8 @@
 import { ApiError } from './api'
 import type { ConnectionSettings } from '../types/api'
 import type {
+  ActivationDetails,
+  ActivationLink,
   AuditEvent,
   DispatchTotals,
   SurveyReadiness,
@@ -8,7 +10,9 @@ import type {
   AuthResponse,
   InvitationResponse,
   MemberRecord,
+  NewActivationLink,
   ProvidersResponse,
+  RegisterPayload,
   SessionResponse,
   WorkspaceAgentResponse,
   WorkspaceCreateResponse,
@@ -32,6 +36,14 @@ export interface WorkspaceApiConfig extends ConnectionSettings {
 function resolveUrl(config: WorkspaceApiConfig, path: string): string {
   const base = (config.baseUrl || '').replace(/\/+$/, '')
   return `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+/** The server lists rejected fields as [{ loc: ['body', 'email'], msg }]; name the first one. */
+function invalidField(detail: unknown): string | null {
+  const first = Array.isArray(detail) ? (detail[0] as { loc?: unknown[]; msg?: string } | undefined) : undefined
+  const field = first?.loc?.at(-1)
+  if (!first?.msg || typeof field !== 'string') return null
+  return `Check the ${field.replaceAll('_', ' ')}: ${first.msg.charAt(0).toLowerCase()}${first.msg.slice(1).replace(/\.$/, '')}.`
 }
 
 const CHANGE_EVENT = 'paypulse:workspace-change'
@@ -62,9 +74,6 @@ export async function workspaceRequest<T>(
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
-  }
-  if (config.apiKey) {
-    headers.set('X-API-Key', config.apiKey)
   }
   if (config.token) {
     headers.set('Authorization', `Bearer ${config.token}`)
@@ -106,6 +115,7 @@ export async function workspaceRequest<T>(
   if (!response.ok) {
     const detail =
       (body && typeof body.detail === 'string' && body.detail) ||
+      invalidField(body?.detail) ||
       response.statusText ||
       `Request failed with status ${response.status}`
     // The shared access key also answers 401, but that does not end a person's session.
@@ -127,33 +137,46 @@ const url = (companyId: string, suffix: string) =>
   `/workspaces/${encodeURIComponent(companyId)}${suffix}`
 
 export const workspaceApi = {
-  /** Whether this deployment expects the shared access key on every request. */
-  async requiresAccessKey(config: WorkspaceApiConfig): Promise<boolean> {
-    const root = await workspaceRequest<{ api_key_protected?: boolean }>(config, '/')
-    return root.api_key_protected === true
-  },
-
   getProviders(config: WorkspaceApiConfig): Promise<ProvidersResponse> {
     return workspaceRequest<ProvidersResponse>(config, '/auth/providers')
   },
 
-  register(
-    config: WorkspaceApiConfig,
-    payload: {
-      email: string
-      password: string
-      full_name: string
-      company_name: string
-      lending_type?: string
-      currency?: string
-      whatsapp_provider?: string
-      ai_provider?: string
-    },
-  ): Promise<AuthResponse> {
+  /** Only the website owner's first sign-up sends the server key, and it is never stored. */
+  register(config: WorkspaceApiConfig, payload: RegisterPayload, serverKey?: string): Promise<AuthResponse> {
     return workspaceRequest<AuthResponse>(config, '/auth/register', {
+      method: 'POST',
+      headers: serverKey ? { 'X-API-Key': serverKey } : undefined,
+      body: JSON.stringify(payload),
+    })
+  },
+
+  checkActivation(config: WorkspaceApiConfig, code: string): Promise<ActivationDetails> {
+    return workspaceRequest<ActivationDetails>(config, '/auth/activation', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    })
+  },
+
+  listActivationLinks(config: WorkspaceApiConfig): Promise<{ links: ActivationLink[] }> {
+    return workspaceRequest<{ links: ActivationLink[] }>(config, '/platform/activation-links')
+  },
+
+  createActivationLink(
+    config: WorkspaceApiConfig,
+    payload: { email: string; company_name?: string },
+  ): Promise<NewActivationLink> {
+    return workspaceRequest<NewActivationLink>(config, '/platform/activation-links', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
+  },
+
+  cancelActivationLink(config: WorkspaceApiConfig, linkId: string): Promise<{ link: ActivationLink }> {
+    return workspaceRequest<{ link: ActivationLink }>(
+      config,
+      `/platform/activation-links/${encodeURIComponent(linkId)}/cancel`,
+      { method: 'POST' },
+    )
   },
 
   login(
@@ -203,7 +226,7 @@ export const workspaceApi = {
 
   async createWorkspace(
     config: WorkspaceApiConfig,
-    payload: { name: string; lending_type?: string; currency?: string },
+    payload: { name: string; activation_code?: string; lending_type?: string; currency?: string },
   ): Promise<WorkspaceCreateResponse> {
     const response = await workspaceRequest<Record<string, unknown>>(config, '/workspaces', {
       method: 'POST',

@@ -141,7 +141,14 @@ def new_id(prefix: str) -> str:
 
 
 def user_to_dict(user: User) -> dict[str, Any]:
-    return {"id": user.id, "email": user.email, "full_name": user.full_name}
+    from app.identity.access import is_platform_owner
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "is_platform_owner": is_platform_owner(user),
+    }
 
 
 def company_to_summary(company: Company, role: str) -> dict[str, Any]:
@@ -276,10 +283,15 @@ def get_user_by_google_sub(db: Session, google_sub: str) -> User | None:
     return db.scalar(select(User).where(User.google_sub == google_sub))
 
 
+# Checked when the email is unknown, so the answer takes as long as for a real account.
+_NO_ACCOUNT_HASH = hash_password(secrets.token_urlsafe(16))
+
+
 def authenticate_password(db: Session, *, email: str, password: str) -> User:
     """Authenticate email/password."""
     user = get_user_by_email(db, email)
-    if user is None or not verify_password(password, user.password_hash):
+    stored = (user.password_hash if user else None) or _NO_ACCOUNT_HASH
+    if not verify_password(password, stored) or user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
     return user
 
@@ -290,25 +302,52 @@ def register_user(
     email: str,
     password: str,
     full_name: str,
-    company_name: str,
+    company_name: str | None = None,
+    activation_code: str | None = None,
+    invite_token: str | None = None,
+    has_server_key: bool = False,
     lending_type: str | None = None,
     currency: str | None = None,
     whatsapp_provider: str | None = None,
     ai_provider: str | None = None,
 ) -> tuple[str, User, list[dict[str, Any]]]:
-    """Register owner + company + session."""
+    """Register the website owner, a client holding an activation link, or an invited teammate."""
+    from app.identity.access import check_link, is_platform_owner_email, use_link
+
+    link = None
+    joining = False
+    if is_platform_owner_email(email):
+        # Emails are not verified at sign-up, so an invitation or link is not proof enough here.
+        if not has_server_key:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The server key is needed to sign up with this email.")
+    elif invite_token and not activation_code:
+        _find_invitation(db, invite_token, email)
+        joining = True
+    else:
+        link = check_link(db, activation_code, email)
     if get_user_by_email(db, email) is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered.")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email already has an account. Sign in instead.")
+    if not joining and not (company_name or "").strip():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Company name is required.")
+
     user = create_user(db, email=email, full_name=full_name, password=password)
+    if joining:
+        _accept_invitation_for_user(db, user=user, invite_token=invite_token or "")
+        token = create_session(db, user.id)
+        db.commit()
+        return token, user, list_workspaces_for_user(db, user.id)
+
     company = create_company_with_owner(
         db,
         owner=user,
-        company_name=company_name,
+        company_name=company_name or "",
         lending_type=lending_type,
         currency=currency,
         whatsapp_provider=whatsapp_provider,
         ai_provider=ai_provider,
     )
+    if link is not None:
+        use_link(db, link, company)
     token = create_session(db, user.id)
     write_audit(db, company_id=company.id, actor_user_id=user.id, action="workspace.created", target=company.id, metadata={"name": company.name})
     db.commit()
@@ -358,7 +397,7 @@ def verify_google_id_token(id_token: str) -> dict[str, Any]:
     return data
 
 
-def _accept_invitation_for_user(db: Session, *, user: User, invite_token: str) -> Company:
+def _find_invitation(db: Session, invite_token: str, email: str) -> Invitation:
     invitation = db.get(Invitation, invite_token)
     if invitation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found.")
@@ -366,8 +405,13 @@ def _accept_invitation_for_user(db: Session, *, user: User, invite_token: str) -
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation already accepted.")
     if invitation.expires_at < _now_naive():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation expired.")
-    if normalize_email(invitation.email) != normalize_email(user.email):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invitation email does not match user.")
+    if normalize_email(invitation.email) != normalize_email(email):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This invitation was made for a different email address.")
+    return invitation
+
+
+def _accept_invitation_for_user(db: Session, *, user: User, invite_token: str) -> Company:
+    invitation = _find_invitation(db, invite_token, user.email)
     existing = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == invitation.company_id,
@@ -386,7 +430,9 @@ def _accept_invitation_for_user(db: Session, *, user: User, invite_token: str) -
 
 
 def login_or_register_google(db: Session, *, id_token: str, invite_token: str | None = None) -> tuple[str, User, list[dict[str, Any]]]:
-    """Google auth: verify token, accept invite or find/create user+workspace."""
+    """Google auth: sign in, or create an account for an invited teammate or the website owner."""
+    from app.identity.access import LINK_REQUIRED, is_platform_owner_email
+
     claims = verify_google_id_token(id_token)
     email = normalize_email(str(claims.get("email")))
     sub = str(claims.get("sub") or "").strip() or None
@@ -400,13 +446,15 @@ def login_or_register_google(db: Session, *, id_token: str, invite_token: str | 
             db.flush()
     created = False
     if user is None:
+        if not invite_token and not is_platform_owner_email(email):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=LINK_REQUIRED)
         user = create_user(db, email=email, full_name=full_name, google_sub=sub)
         created = True
 
     if invite_token:
         _accept_invitation_for_user(db, user=user, invite_token=invite_token)
     elif created:
-        # New Google user with no invite gets a personal workspace.
+        # Only the website owner reaches this without an invitation.
         company = create_company_with_owner(db, owner=user, company_name=f"{full_name}'s Workspace")
         write_audit(db, company_id=company.id, actor_user_id=user.id, action="workspace.created", target=company.id, metadata={"source": "google"})
     else:

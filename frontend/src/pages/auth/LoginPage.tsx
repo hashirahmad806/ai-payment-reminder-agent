@@ -9,13 +9,13 @@ import {
   Ticket,
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../lib/api'
 import { workspaceApi } from '../../lib/workspaceApi'
 import type { ProvidersResponse } from '../../types/workspace'
+import { codeFromPaste } from '../../lib/signUpLink'
 import { useAuth } from '../../state/AuthContext'
 import { Button } from '../../components/ui/Button'
-import { AccessKeyField } from '../../components/auth/AccessKeyField'
 import { AuthShell } from '../../components/auth/AuthShell'
 
 declare global {
@@ -220,7 +220,7 @@ export function LoginPage() {
     setFormError(null)
     setInviteSubmitting(true)
     try {
-      await acceptInvitation(token)
+      await acceptInvitation(codeFromPaste(token))
       navigate(destination)
     } catch (error: unknown) {
       setFormError(getErrorMessage(error))
@@ -249,8 +249,6 @@ export function LoginPage() {
                 {sessionNotice}
               </p>
             ) : null}
-            <AccessKeyField />
-
             <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)} noValidate>
               <div className="space-y-2">
                 <label htmlFor="login-email" className="site-label">
@@ -386,13 +384,13 @@ export function LoginPage() {
                 aria-controls="invite-panel"
               >
                 <Ticket size={15} weight="bold" className="text-[var(--color-primary)]" />
-                Have an invitation token?
+                Have a team invitation?
               </button>
 
               {showInvite && (
                 <div id="invite-panel" className="mt-3 space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/60 p-3.5">
                   <label htmlFor="invite-token" className="site-label">
-                    Invitation token
+                    Invitation link
                   </label>
                   <input
                     id="invite-token"
@@ -403,7 +401,7 @@ export function LoginPage() {
                       setInviteToken(event.target.value)
                       if (fieldErrors.inviteToken) setFieldErrors((current) => ({ ...current, inviteToken: undefined }))
                     }}
-                    placeholder="Paste the token from your invite"
+                    placeholder="Paste the link you were sent"
                     autoComplete="off"
                     spellCheck={false}
                     aria-invalid={Boolean(fieldErrors.inviteToken)}
@@ -417,7 +415,7 @@ export function LoginPage() {
                   )}
                   {inviteFromQuery && inviteToken.trim() === inviteFromQuery && (
                     <p className="text-xs leading-5 text-[var(--color-primary-ink)]">
-                      Invitation token detected from your link.
+                      Invitation found in your link.
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-3">
@@ -432,7 +430,10 @@ export function LoginPage() {
                       Accept invitation
                     </Button>
                     <p className="text-xs leading-5 text-[var(--color-ink-muted)]">
-                      Sign in first, then accept to join the workspace.
+                      Sign in first, then accept. New here?{' '}
+                      <Link className="font-semibold text-[var(--color-primary-ink)] underline" to={`/onboarding#invite=${encodeURIComponent(codeFromPaste(inviteToken))}`}>
+                        Create your account
+                      </Link>
                     </p>
                   </div>
                 </div>

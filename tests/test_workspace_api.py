@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 import app.workspace_api as workspace_api
 from app.database.models import Base
 from app.main import create_app
+from conftest import activation_code
 
 
 class RecordingWhatsApp:
@@ -40,7 +41,7 @@ def client():
         yield test_client
 
 
-def _register(client, email="owner@example.com", company="Demo Finance"):
+def _register(client, email="owner@example.com", company="Demo Finance", code=None):
     response = client.post(
         "/auth/register",
         json={
@@ -49,6 +50,7 @@ def _register(client, email="owner@example.com", company="Demo Finance"):
             "full_name": "Test Owner",
             "company_name": company,
             "currency": "PKR",
+            "activation_code": code,
         },
     )
     assert response.status_code == 200, response.text
@@ -107,8 +109,9 @@ def test_duplicate_email_is_rejected(client):
 
 
 def test_other_company_cannot_read_workspace(client):
-    _, workspace = _register(client)
-    other, _ = _register(client, "other@example.com", "Other Co")
+    owner, workspace = _register(client)
+    code = activation_code(client, owner, "other@example.com")
+    other, _ = _register(client, "other@example.com", "Other Co", code)
     assert client.get(f"/workspaces/{workspace}/customers", headers=other).status_code in (403, 404)
     assert client.get(f"/workspaces/{workspace}/customers").status_code == 401
 

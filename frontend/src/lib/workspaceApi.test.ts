@@ -31,14 +31,14 @@ describe('workspaceApi', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends bearer identity and global key on every tenant request', async () => {
+  it('sends who is signed in, and never the server key', async () => {
     await workspaceApi.getSummary(config, 'company-7')
 
     const [url, init] = lastRequest()
     expect(url).toBe('https://api.example.test/workspaces/company-7/summary')
     const headers = new Headers(init.headers)
     expect(headers.get('Authorization')).toBe('Bearer session-token')
-    expect(headers.get('X-API-Key')).toBe('global-key')
+    expect(headers.get('X-API-Key')).toBeNull()
     expect(headers.get('Content-Type')).toBeNull()
   })
 
@@ -156,6 +156,15 @@ describe('unreliable connections', () => {
     vi.stubGlobal('fetch', fetchMock)
     await expect(workspaceRequest(config, '/workspaces/a/reminders/send', { method: 'POST' })).rejects.toThrow(/Check whether it went through/)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('names the field the server refused', async () => {
+    const detail = [{ loc: ['body', 'company_name'], msg: 'String should have at most 160 characters' }]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail }), { status: 422 })))
+    await expect(workspaceRequest(config, '/x', { method: 'POST' })).rejects.toThrow(
+      'Check the company name: string should have at most 160 characters.',
+    )
     vi.unstubAllGlobals()
   })
 

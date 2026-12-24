@@ -5,6 +5,7 @@ import type { WorkspaceSummary } from '../types/workspace'
 import { WorkspacesPage } from './WorkspacesPage'
 
 const mocks = vi.hoisted(() => ({
+  user: { id: 'user-1', email: 'ops@example.test', full_name: 'Ops User', is_platform_owner: false },
   workspace: {
     id: 'company-1',
     name: 'Indus Finance',
@@ -27,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../state/AuthContext', () => ({
   useAuth: () => ({
     token: 'session-token',
-    user: { id: 'user-1', email: 'ops@example.test', full_name: 'Ops User' },
+    user: mocks.user,
     workspaces: [mocks.workspace],
     activeWorkspace: mocks.workspace,
     activeWorkspaceId: 'company-1',
@@ -86,24 +87,32 @@ describe('WorkspacesPage', () => {
     })
 
     render(<WorkspacesPage />)
+    await user.type(screen.getByLabelText(/Activation link/i), 'https://site.test/onboarding#activate=code-9')
     await user.type(screen.getByLabelText(/Company name/i), 'New Finance Co')
     await user.click(screen.getByRole('button', { name: /Create workspace/i }))
 
     await waitFor(() =>
       expect(mocks.createWorkspace).toHaveBeenCalledWith(
         expect.objectContaining({ token: 'session-token' }),
-        { name: 'New Finance Co', lending_type: 'microfinance', currency: 'PKR' },
+        { name: 'New Finance Co', activation_code: 'code-9', lending_type: 'microfinance', currency: 'PKR' },
       ),
     )
     expect(mocks.setActiveWorkspaceId).toHaveBeenCalledWith('company-2')
     expect(mocks.navigate).toHaveBeenCalledWith('/app/overview')
   })
 
+  it('does not ask the website owner for a link', () => {
+    mocks.user.is_platform_owner = true
+    render(<WorkspacesPage />)
+    expect(screen.queryByLabelText(/Activation link/i)).not.toBeInTheDocument()
+    mocks.user.is_platform_owner = false
+  })
+
   it('accepts invitations through the authenticated API', async () => {
     const user = userEvent.setup()
 
     render(<WorkspacesPage />)
-    await user.type(screen.getByLabelText(/Invitation token/i), 'invite-123')
+    await user.type(screen.getByLabelText(/Invitation link/i), 'invite-123')
     await user.click(screen.getByRole('button', { name: 'Join workspace' }))
 
     await waitFor(() => expect(mocks.acceptInvitation).toHaveBeenCalledWith('invite-123'))
