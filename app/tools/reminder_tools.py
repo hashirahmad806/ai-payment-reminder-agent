@@ -50,6 +50,7 @@ def get_payments_needing_reminders(
                     "phone": customer.phone,
                     "invoice_number": payment.invoice_number,
                     "amount": payment.amount,
+                    "currency": payment.currency,
                     "due_date": str(payment.due_date),
                     "reminder_type": reminder_type,
                 }

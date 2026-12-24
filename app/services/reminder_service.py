@@ -6,27 +6,12 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal, ensure_database_schema
-from app.database.models import Customer, Payment, Reminder
+from app.database.models import Company, Customer, Payment, Reminder
 from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient, get_active_whatsapp_client
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
 from app.schemas.reminder import ReminderDispatchSummary
-from app.services.message_service import generate_reminder_message
+from app.services.message_service import format_day, format_money, message_for
 from app.services.whatsapp_diagnostics import format_meta_blocker_summary
-
-
-def _build_reminder_data(
-    reminder: Reminder,
-    payment: Payment,
-    customer: Customer,
-) -> dict[str, object]:
-    """Build reminder payload dictionary for message generation."""
-    return {
-        "customer_name": customer.full_name,
-        "amount": payment.amount,
-        "invoice_number": payment.invoice_number,
-        "due_date": str(payment.due_date),
-        "reminder_type": reminder.reminder_type,
-    }
 
 
 def _resolve_template_dispatch(
@@ -56,15 +41,15 @@ def _resolve_template_dispatch(
 
     named_values: dict[str, str] = {
         "customer_name": customer.full_name,
-        "amount": f"PKR {payment.amount:,.2f}",
+        "amount": format_money(payment.amount, payment.currency),
         "invoice_number": payment.invoice_number,
-        "due_date": str(payment.due_date),
+        "due_date": format_day(payment.due_date),
     }
     positional_values: list[str] = [
         customer.full_name,
-        f"PKR {payment.amount:,.2f}",
+        format_money(payment.amount, payment.currency),
         payment.invoice_number,
-        str(payment.due_date),
+        format_day(payment.due_date),
     ]
 
     if template_key == "hello_world":
@@ -158,7 +143,7 @@ def send_approved_reminders(
             session.query(Reminder, Payment, Customer)
             .join(Payment, Reminder.payment_id == Payment.payment_id)
             .join(Customer, Reminder.customer_id == Customer.customer_id)
-            .filter(Reminder.status == "approved")
+            .filter(Reminder.status == "approved", Payment.status != "paid")
         )
         if company_id is not None:
             query = query.filter(
@@ -253,8 +238,8 @@ def send_approved_reminders(
             current_reminder_id = reminder.reminder_id
             try:
                 normalized_phone = normalize_whatsapp_phone(customer.phone)
-                reminder_data = _build_reminder_data(reminder, payment, customer)
-                message = generate_reminder_message(reminder_data)
+                company = session.get(Company, payment.company_id) if payment.company_id else None
+                message = message_for(reminder, payment, customer, company.name if company else None)
 
                 if dry_run:
                     if verbose:

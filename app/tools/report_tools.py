@@ -5,8 +5,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
-from app.database.models import Customer, Payment, Reminder
-from app.services.message_service import generate_reminder_message
+from app.database.models import Company, Customer, Payment, Reminder
+from app.services.message_service import message_for
 
 
 def get_reminder_status_summary(
@@ -20,6 +20,11 @@ def get_reminder_status_summary(
             .all()
         )
         return {str(status): int(count) for status, count in rows}
+
+
+def _lender(session: Session, payment: Payment) -> str | None:
+    company = session.get(Company, payment.company_id) if payment.company_id else None
+    return company.name if company else None
 
 
 def get_reminder_history(
@@ -71,15 +76,7 @@ def get_reminder_history(
                 "failure_reason": reminder.failure_reason,
             }
             if include_message:
-                item["message"] = generate_reminder_message(
-                    {
-                        "customer_name": customer.full_name,
-                        "amount": payment.amount,
-                        "invoice_number": payment.invoice_number,
-                        "due_date": str(payment.due_date),
-                        "reminder_type": reminder.reminder_type,
-                    }
-                )
+                item["message"] = message_for(reminder, payment, customer, _lender(session, payment))
             history.append(item)
 
         return history

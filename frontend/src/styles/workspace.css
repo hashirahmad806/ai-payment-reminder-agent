@@ -70,8 +70,42 @@
 .ledger-table td strong, .ledger-table td small { display: block; }
 .ledger-table td strong { font-weight: 650; color: var(--color-ink); }
 .ledger-table td small { margin-top: 2px; font-size: var(--type-xs); color: var(--color-ink-muted); }
-.ledger-table.ws-table-compact { min-width: 500px; }
 .ws-table-compact :is(th, td) { padding-inline: 12px; }
+.ws-table-compact td:first-child strong { white-space: normal; }
+@media (max-width: 1160px) {
+  .ws-shell .dash-two-col { grid-template-columns: minmax(0, 1fr); }
+  table.ws-table-cards :is(th, td) { padding-inline: 8px; }
+}
+@media (max-width: 767px) {
+  .ws-overview-panel { padding: 12px; }
+  table.ws-table-compact :is(th, td) { padding-inline: 5px; }
+  table.ws-table-compact :is(th, td):first-child { padding-left: 10px; }
+  table.ws-table-compact th { white-space: normal; letter-spacing: 0; text-transform: none; }
+  .ws-table-compact td strong { font-size: var(--type-sm); }
+
+  .ws-table-cards, .ws-table-cards tbody { display: block; }
+  .ws-table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ws-table-cards tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name amount" "invoice status" "date action";
+    align-items: center;
+    gap: 6px 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .ws-table-cards tbody tr:last-child { border-bottom: 0; }
+  table.ws-table-cards td { padding: 0; border: 0; }
+  .ws-table-cards td:nth-child(n + 3):not(.ws-cell-date) { justify-self: end; }
+  .ws-table-cards .ws-cell-name { grid-area: name; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
+  .ws-table-cards .ws-cell-amount { grid-area: amount; }
+  .ws-table-cards .ws-cell-invoice { grid-area: invoice; }
+  .ws-table-cards .ws-cell-invoice strong { font-weight: 400; color: var(--color-ink-muted); overflow-wrap: anywhere; white-space: normal; }
+  .ws-table-cards .ws-cell-status { grid-area: status; }
+  .ws-table-cards .ws-cell-date { grid-area: date; color: var(--color-ink-secondary); }
+  .ws-table-cards .ws-cell-action { grid-area: action; }
+  .ws-table-cards .ws-cell-wide { grid-column: 1 / -1; white-space: normal; }
+}
 
 /* Filters and fields */
 .ws-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }

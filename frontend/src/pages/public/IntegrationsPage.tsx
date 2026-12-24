@@ -1,5 +1,5 @@
 import { ArrowsClockwise, ShieldCheck, Table } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { DELIVERY_STAGES, SHEET_MAPPING } from '../../components/public/publicData'
 import { Eyebrow, Reveal, StatusPill, type StatusTone } from '../../components/public/PublicPrimitives'
 import { statusLabel, statusTone } from '../../components/public/publicStatus'
@@ -89,7 +89,7 @@ export function IntegrationsPage() {
                     <tbody>
                       {SHEET_MAPPING.map((row) => (
                         <tr key={row.column}>
-                          <td className="font-mono">{row.column}</td>
+                          <td className="font-mono">{row.column.split('_').map((part, index) => <Fragment key={part}>{index > 0 ? <>_<wbr /></> : null}{part}</Fragment>)}</td>
                           <td>{row.field}</td>
                           <td><StatusPill tone={row.tone}>{row.direction}</StatusPill></td>
                         </tr>

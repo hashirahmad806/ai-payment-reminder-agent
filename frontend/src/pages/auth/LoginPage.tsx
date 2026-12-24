@@ -4,7 +4,6 @@ import {
   EnvelopeSimple,
   Eye,
   EyeSlash,
-  GoogleLogo,
   Key,
   Ticket,
 } from '@phosphor-icons/react'
@@ -96,8 +95,6 @@ export function LoginPage() {
   const [showInvite, setShowInvite] = useState(() => Boolean(searchParams.get('invite')?.trim()))
 
   const [providers, setProviders] = useState<ProvidersResponse | null>(null)
-  const [providersError, setProvidersError] = useState<string | null>(null)
-  const [loadingProviders, setLoadingProviders] = useState(true)
 
   const [submitting, setSubmitting] = useState(false)
   const [googleSubmitting, setGoogleSubmitting] = useState(false)
@@ -113,20 +110,10 @@ export function LoginPage() {
     workspaceApi
       .getProviders(connectionSettings)
       .then((response) => {
-        if (!active) return
-        setProviders(response)
-        setProvidersError(null)
+        if (active) setProviders(response)
       })
-      .catch((error: unknown) => {
-        if (!active) return
-        setProvidersError(getErrorMessage(error))
-        setProviders({
-          google: { enabled: false, client_id: null },
-          password: { enabled: true },
-        })
-      })
-      .finally(() => {
-        if (active) setLoadingProviders(false)
+      .catch(() => {
+        // Google is optional: without an answer, the password form is all we offer.
       })
     return () => {
       active = false
@@ -232,7 +219,6 @@ export function LoginPage() {
   const errorSummary = [fieldErrors.email, fieldErrors.password, fieldErrors.inviteToken, formError].filter(
     (value): value is string => Boolean(value),
   )
-  const googleEnabled = Boolean(providers?.google.enabled && providers.google.client_id)
 
   return (
     <AuthShell
@@ -328,20 +314,15 @@ export function LoginPage() {
               </button>
             </form>
 
-            <div className="my-6 flex items-center gap-3" aria-hidden="true">
-              <span className="h-px flex-1 bg-[var(--color-border)]" />
-              <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-ink-subtle)]">
-                Or continue with
-              </span>
-              <span className="h-px flex-1 bg-[var(--color-border)]" />
-            </div>
-
-            <div className="space-y-3">
-              {loadingProviders ? (
-                <div className="flex h-11 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-ink-muted)]">
-                  Checking sign-in options…
+            {googleReadyClientId ? (
+              <>
+                <div className="my-6 flex items-center gap-3">
+                  <span className="h-px flex-1 bg-[var(--color-border)]" />
+                  <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-ink-muted)]">
+                    Or continue with
+                  </span>
+                  <span className="h-px flex-1 bg-[var(--color-border)]" />
                 </div>
-              ) : googleEnabled ? (
                 <div className="space-y-2">
                   <div ref={googleButtonRef} className="min-h-[44px] w-full overflow-hidden rounded-xl [&>div]:w-full" />
                   {googleSubmitting && (
@@ -350,30 +331,8 @@ export function LoginPage() {
                     </p>
                   )}
                 </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-subtle)] px-4 py-3">
-                  <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-surface)] text-[var(--color-ink-muted)] ring-1 ring-[var(--color-border)]">
-                      <GoogleLogo size={16} weight="bold" />
-                    </span>
-                    <div>
-                      <p className="text-xs font-semibold text-[var(--color-ink-secondary)]">
-                        Google Sign-In is not configured on this deployment
-                      </p>
-                      <p className="mt-1 text-xs leading-5 text-[var(--color-ink-muted)]">
-                        Use email and password for now. An administrator can enable Google OAuth by configuring the server
-                        Google client ID.
-                      </p>
-                      {providersError && (
-                        <p className="mt-1 text-xs leading-5 text-[var(--color-ink-subtle)]">
-                          Provider status could not be confirmed: {providersError}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+              </>
+            ) : null}
 
             <div className="mt-6 border-t border-[var(--color-border)] pt-5">
               <button

@@ -21,7 +21,7 @@ from app.database.models import (
     User,
 )
 from app.identity.service import company_to_detail, company_to_summary, ensure_default_integrations, write_audit, _utcnow
-from app.services.message_service import generate_reminder_message
+from app.services.message_service import message_for
 from app.tools.report_tools import get_reminder_status_summary
 from app.config.settings import (
     get_google_oauth_client_id,
@@ -137,7 +137,12 @@ def _payment_out(payment: Payment, customer: Customer | None = None) -> dict[str
     }
 
 
-def _reminder_out(reminder: Reminder, payment: Payment, customer: Customer, include_message: bool) -> dict[str, Any]:
+def _still_needed() -> Any:
+    """Hides unsent reminders once their loan is paid; they return if the payment is undone."""
+    return or_(Payment.status != "paid", Reminder.status.notin_(["pending", "approved"]))
+
+
+def _reminder_out(reminder: Reminder, payment: Payment, customer: Customer, lender: str | None, include_message: bool) -> dict[str, Any]:
     item: dict[str, Any] = {
         "reminder_id": reminder.reminder_id,
         "customer_id": customer.customer_id,
@@ -158,15 +163,7 @@ def _reminder_out(reminder: Reminder, payment: Payment, customer: Customer, incl
         "company_id": reminder.company_id,
     }
     if include_message:
-        item["message"] = generate_reminder_message(
-            {
-                "customer_name": customer.full_name,
-                "amount": payment.amount,
-                "invoice_number": payment.invoice_number,
-                "due_date": str(payment.due_date),
-                "reminder_type": reminder.reminder_type,
-            }
-        )
+        item["message"] = message_for(reminder, payment, customer, lender)
     return item
 
 
@@ -275,6 +272,11 @@ def _next_invoice_number(db: Session, company_id: str) -> str:
     raise HTTPException(status_code=500, detail="Unable to generate invoice number.")
 
 
+def _company_currency(db: Session, company_id: str) -> str:
+    company = db.get(Company, company_id)
+    return (company.currency if company else None) or "PKR"
+
+
 def create_payment(db: Session, company_id: str, actor: User, payload: dict[str, Any]) -> dict[str, Any]:
     customer = db.get(Customer, payload["customer_id"].strip())
     if customer is None or customer.company_id != company_id:
@@ -297,7 +299,7 @@ def create_payment(db: Session, company_id: str, actor: User, payload: dict[str,
         customer_id=customer.customer_id,
         invoice_number=invoice_number,
         amount=float(payload["amount"]),
-        currency=(payload.get("currency") or "PKR").strip() or "PKR",
+        currency=((payload.get("currency") or "").strip() or _company_currency(db, company_id)).upper(),
         due_date=due,
         status=payload.get("status") or "pending",
     )
@@ -337,12 +339,15 @@ def list_reminders(db: Session, company_id: str, status_filter: str = "all", lim
         .join(Payment, Reminder.payment_id == Payment.payment_id)
         .join(Customer, Reminder.customer_id == Customer.customer_id)
         .filter(Reminder.company_id == company_id, Payment.company_id == company_id, Customer.company_id == company_id)
+        .filter(_still_needed())
     )
     normalized = (status_filter or "all").strip().lower()
     if normalized != "all":
         q = q.filter(Reminder.status == normalized)
     rows = q.order_by(Reminder.reminder_id.desc()).limit(max(1, min(limit, 200))).all()
-    return [_reminder_out(r, p, c, include_message) for r, p, c in rows]
+    company = db.get(Company, company_id)
+    lender = company.name if company else None
+    return [_reminder_out(r, p, c, lender, include_message) for r, p, c in rows]
 
 
 def get_workspace_summary(db: Session, company_id: str) -> dict[str, Any]:
@@ -367,8 +372,13 @@ def get_workspace_summary(db: Session, company_id: str) -> dict[str, Any]:
     ) or 0.0
     borrowers_count = db.query(func.count(Customer.customer_id)).filter(Customer.company_id == company_id).scalar() or 0
     loans_count = db.query(func.count(Payment.payment_id)).filter(Payment.company_id == company_id).scalar() or 0
-    pending_approval_count = db.query(func.count(Reminder.reminder_id)).filter(Reminder.company_id == company_id, Reminder.status == "pending").scalar() or 0
-    approved_ready_count = db.query(func.count(Reminder.reminder_id)).filter(Reminder.company_id == company_id, Reminder.status == "approved").scalar() or 0
+    unsent = (
+        db.query(func.count(Reminder.reminder_id))
+        .join(Payment, Reminder.payment_id == Payment.payment_id)
+        .filter(Reminder.company_id == company_id, _still_needed())
+    )
+    pending_approval_count = unsent.filter(Reminder.status == "pending").scalar() or 0
+    approved_ready_count = unsent.filter(Reminder.status == "approved").scalar() or 0
     return {
         "total_principal": float(total_principal),
         "total_expected_return": float(total_expected_return),
