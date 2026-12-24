@@ -20,9 +20,9 @@ export const SCENARIOS: Scenario[] = [
     company: 'Indus Microfinance',
     prompt: 'Find overdue payments above PKR 40,000 and prepare reminders.',
     steps: [
-      { tool: 'read_company_ledger', source: 'Database', detail: 'Opened the Indus Microfinance workspace only. No other company is visible.' },
-      { tool: 'find_overdue', source: 'Date check', detail: 'Two matches: Tariq Mehmood, PKR 68,500, 6 days late. Sadia Qureshi, PKR 44,200, 3 days late.' },
-      { tool: 'draft_reminder', source: 'AI draft', detail: 'Wrote a polite reminder using the exact amount, invoice and due date.' },
+      { tool: 'Open the loan book', source: 'Database', detail: 'Opened the Indus Microfinance workspace only. No other company is visible.' },
+      { tool: 'Find late payments', source: 'Date check', detail: 'Two matches: Tariq Mehmood, PKR 68,500, 6 days late. Sadia Qureshi, PKR 44,200, 3 days late.' },
+      { tool: 'Write the reminder', source: 'AI draft', detail: 'Wrote a polite reminder using the exact amount, invoice and due date.' },
     ],
     recipient: 'Tariq Mehmood',
     message: 'Assalam-o-Alaikum Tariq sb, a courteous reminder from Indus Microfinance: PKR 68,500 on invoice IMF-2041 was due on 28 November. Please reply with your transfer slip, or tell us if you need more time.',
@@ -35,9 +35,9 @@ export const SCENARIOS: Scenario[] = [
     company: 'Zafar Trade Credit',
     prompt: 'Draft reminders for buyers whose payments are due today.',
     steps: [
-      { tool: 'find_due_today', source: 'Date check', detail: 'One match: Al-Hamra Distributors, PKR 142,800, due today.' },
-      { tool: 'check_duplicates', source: 'Database', detail: 'No reminder has been sent for this payment today.' },
-      { tool: 'draft_reminder', source: 'AI draft', detail: 'Saved the draft to the approval queue.' },
+      { tool: 'Find payments due today', source: 'Date check', detail: 'One match: Al-Hamra Distributors, PKR 142,800, due today.' },
+      { tool: 'Check for repeats', source: 'Database', detail: 'No reminder has been sent for this payment today.' },
+      { tool: 'Write the reminder', source: 'AI draft', detail: 'Saved the draft to the approval queue.' },
     ],
     recipient: 'Kamran Aziz, Al-Hamra Distributors',
     message: 'Dear Kamran Aziz, a friendly reminder from Zafar Trade Credit: PKR 142,800 on invoice ZTC-914 is due today. Please share your deposit confirmation once it is sent.',
@@ -50,9 +50,9 @@ export const SCENARIOS: Scenario[] = [
     company: 'Safa Instalment Mart',
     prompt: 'Ask late borrowers what is holding up their payment.',
     steps: [
-      { tool: 'find_overdue', source: 'Date check', detail: 'One match: Nadia Farooq, USD 485, 4 days late.' },
-      { tool: 'draft_survey', source: 'Survey', detail: 'Prepared one short question the borrower can answer on WhatsApp.' },
-      { tool: 'wait_for_reply', source: 'WhatsApp', detail: 'The answer and any promised date will appear in Surveys.' },
+      { tool: 'Find late payments', source: 'Date check', detail: 'One match: Nadia Farooq, USD 485, 4 days late.' },
+      { tool: 'Write the question', source: 'Survey', detail: 'Prepared one short question the borrower can answer on WhatsApp.' },
+      { tool: 'Wait for the reply', source: 'WhatsApp', detail: 'The answer and any promised date will appear in Surveys.' },
     ],
     recipient: 'Nadia Farooq',
     message: 'Hello Nadia, your payment of USD 485 to Safa Instalment Mart is a few days late. Could you tell us what is holding it up, and when you expect to pay?',
@@ -67,7 +67,7 @@ export const PIPELINE = [
     tag: 'Record',
     summary: 'Keep each borrower, amount and due date in one company workspace. Every reminder starts from these records.',
     panel: 'Payment record',
-    lines: ["borrower:  'Tariq Mehmood'", "phone:     '+92 314 842 1903'", "invoice:   'IMF-2041'", 'amount:    PKR 68,500', "due_date:  '2026-11-28'"],
+    lines: ['Borrower   Tariq Mehmood', 'Phone      +92 314 842 1903', 'Invoice    IMF-2041', 'Amount     PKR 68,500', 'Due date   28 November 2026'],
     rule: 'Every record belongs to one company and is never shown to another.',
   },
   {
@@ -75,7 +75,7 @@ export const PIPELINE = [
     tag: 'Classify',
     summary: 'PayPulse sorts open payments into overdue, due today and upcoming, looking ahead from 1 to 30 days.',
     panel: 'Due window',
-    lines: ['overdue:    2 payments | PKR 112,700', 'due_today:  1 payment  | PKR 38,400', 'upcoming:   3 payments | PKR 149,200'],
+    lines: ['Late        2 payments   PKR 112,700', 'Due today   1 payment    PKR 38,400', 'Coming up   1 payment    PKR 52,000'],
     rule: 'Dates are worked out by code, not guessed by the AI.',
   },
   {
@@ -83,7 +83,7 @@ export const PIPELINE = [
     tag: 'Draft',
     summary: 'The agent writes a respectful message from the borrower’s name, the exact amount, the invoice and the due date.',
     panel: 'What the draft may use',
-    lines: ['fields:  [name, invoice, amount, due_date]', "status:  'pending'", "sent:    false"],
+    lines: ['Uses     Name, invoice, amount, due date', 'Status   Waiting for review', 'Sent     No'],
     rule: 'Names, amounts and dates come from your records.',
   },
   {
@@ -91,7 +91,7 @@ export const PIPELINE = [
     tag: 'Approve',
     summary: 'A person reads the exact text, recipient and amount. They approve it, reject it or edit it first.',
     panel: 'Approval gate',
-    lines: ["before:  'pending'", 'reviewer_confirmed = true', "after:   'approved'"],
+    lines: ['Before   Waiting for review', 'Needs    A person to confirm', 'After    Approved'],
     rule: 'The send step refuses anything a person has not approved.',
   },
   {
@@ -99,7 +99,7 @@ export const PIPELINE = [
     tag: 'Dispatch',
     summary: 'Approved messages go through Green-API or the Meta Cloud API. A test run comes first, so nothing is sent by accident.',
     panel: 'Send settings',
-    lines: ["channel:  'green_api' | 'meta'", 'dry_run = true          // default', 'allow_retry_failed = true  // retries only'],
+    lines: ['Channel    Green-API or Meta', 'First      A test run, sends nothing', 'Retries    Only when you choose to'],
     rule: 'A real send is always a separate, deliberate step.',
   },
   {
@@ -107,14 +107,14 @@ export const PIPELINE = [
     tag: 'Verify',
     summary: 'Receipts keep queued, sent, delivered and read apart. Survey replies show why a payment is late.',
     panel: 'Delivery states',
-    lines: ['queued -> sent -> delivered -> read', "failed:  shown with the provider's reason"],
+    lines: ['Queued, sent, delivered, read', 'Failed     Shown with the reason'],
     rule: 'An unconfirmed message is shown as unconfirmed, never as delivered.',
   },
 ] as const
 
 export type Bucket = 'overdue' | 'due_today' | 'upcoming'
 
-interface SampleLoan {
+export interface SampleLoan {
   invoice: string
   borrower: string
   phone: string
@@ -183,13 +183,6 @@ export const MARQUEE = [
   { name: 'Google Gemini', planned: true },
   { name: 'Google Sheets', planned: true },
   { name: 'Gmail', planned: true },
-]
-
-export const STACK_TILES: { name: string; status: string; tone: StatusTone; text: string }[] = [
-  { name: 'Groq or OpenAI', status: 'Available', tone: 'emerald', text: 'Writes the reminder drafts and answers questions about your own ledger.' },
-  { name: 'Google Sign-In', status: 'Optional', tone: 'info', text: 'Lets your team sign in with a Google account once the server has a client ID.' },
-  { name: 'Google Sheets', status: 'Planned', tone: 'neutral', text: 'Will keep your loan sheet and PayPulse in step. Not built yet.' },
-  { name: 'Gemini and Gmail', status: 'Planned', tone: 'neutral', text: 'Another choice for drafting, and email notices beside WhatsApp. Not built yet.' },
 ]
 
 export const ROLES = [
@@ -288,7 +281,7 @@ export const CAPABILITIES = [
   { name: 'Borrower and payment lookup', tag: 'Your company only', text: 'Finds a borrower’s contact details, open payments and history inside the active workspace.' },
   { name: 'Due-date sorting', tag: 'Overdue · Today · 1–30 days', text: 'Sorts every open payment by date with plain calculations, not AI guesses.' },
   { name: 'Reminder drafting', tag: 'Groq or OpenAI', text: 'Prepares polite messages with the exact amount, invoice and due date.' },
-  { name: 'Human approval', tag: 'reviewer_confirmed = true', text: 'Holds every draft until a person approves it. The agent cannot approve or send.' },
+  { name: 'Human approval', tag: 'Always on', text: 'Holds every draft until a person approves it. The agent cannot approve or send.' },
   { name: 'WhatsApp sending', tag: 'Green-API or Meta', text: 'Starts with a test run, then sends approved messages through your chosen channel.' },
   { name: 'Late-payment surveys', tag: 'Ask why, ask when', text: 'Asks late borrowers what happened and collects the date they expect to pay.' },
 ]

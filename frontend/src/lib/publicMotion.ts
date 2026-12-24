@@ -1,3 +1,4 @@
+import Lenis from 'lenis'
 import { useEffect, useRef, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -31,10 +32,22 @@ export function useReveal<T extends HTMLElement>() {
   return ref
 }
 
+/** Eases mouse-wheel scrolling. Touch, keyboard and reduced-motion users keep the browser's own scrolling. */
+export function useSmoothScroll(pathname: string) {
+  useEffect(() => {
+    if (prefersReducedMotion()) return
+    const lenis = new Lenis({ autoRaf: true, anchors: true, lerp: 0.12 })
+    // A new page starts from its own position, never from the last page's movement.
+    return () => lenis.destroy()
+  }, [pathname])
+}
+
 const FILL = '.btn-pill, .btn-secondary-link, .fill-hover'
+const TILT = '.flint-problem-card, .flint-plan-card'
+const MAX_TILT = 5
 const SPOTLIGHT = '.bento-asymmetric > *, .flint-plan-card'
 
-/** Hover fills grow from the edge the pointer crossed; proof tiles are lit under the pointer. */
+/** Hover fills grow from the edge the pointer crossed; proof tiles are lit under the pointer; cards lean towards it. */
 export function usePointerEffects() {
   useEffect(() => {
     const onOver = (event: PointerEvent) => {
@@ -48,7 +61,21 @@ export function usePointerEffects() {
       ).reduce((best, side) => (side[1] < best[1] ? side : best))
       target.style.setProperty('--hover-origin', origin)
     }
+    let leaning: HTMLElement | null = null
+    const lean = (event: PointerEvent) => {
+      const card = event.pointerType === 'mouse' ? (event.target as Element).closest?.<HTMLElement>(TILT) ?? null : null
+      if (leaning && leaning !== card) leaning.style.setProperty('--tilt', '0deg')
+      leaning = card
+      if (!card || prefersReducedMotion()) return
+      const box = card.getBoundingClientRect()
+      const x = ((event.clientX - box.left) / box.width) * 2 - 1
+      const y = ((event.clientY - box.top) / box.height) * 2 - 1
+      card.style.setProperty('--tilt-x', String(-y))
+      card.style.setProperty('--tilt-y', String(x))
+      card.style.setProperty('--tilt', `${Math.min(1, Math.hypot(x, y)) * MAX_TILT}deg`)
+    }
     const onMove = (event: PointerEvent) => {
+      lean(event)
       const target = (event.target as Element).closest?.<HTMLElement>(SPOTLIGHT)
       if (!target) return
       const box = target.getBoundingClientRect()

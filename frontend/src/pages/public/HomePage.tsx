@@ -1,21 +1,37 @@
 import {
-  ArrowRight, Buildings, ChatCircleDots, Check, PaperPlaneTilt, Pause, Play, Plus, ShieldCheck, Sparkle, Table,
+  ArrowDown, ArrowRight, Check, PaperPlaneTilt, Pause, Play, Plus, ShieldCheck, Table,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  bucketPill, COMPANIES, FAQ_ITEMS, LOAN_FILTERS, MARQUEE, PIPELINE, PLANS, ROLES, SCENARIOS, STACK_TILES,
+  bucketPill, COMPANIES, FAQ_ITEMS, LOAN_FILTERS, MARQUEE, PLANS, ROLES, SCENARIOS,
   type Bucket,
 } from '../../components/public/publicData'
+import { Lens } from '../../components/public/Lens'
+import { StoryStage } from '../../components/public/story/StoryStage'
 import { CheckList, Eyebrow, PillLink, Reveal, SectionHead, StatusPill } from '../../components/public/PublicPrimitives'
 
-const LOOP = ['Find due', 'Draft', 'Approve', 'Dispatch', 'Verify', 'Learn']
-const LOOP_STEPS = ['Find who is due', 'Create the draft', 'Human review', 'Send on WhatsApp', 'Verify receipt', 'Learn from replies']
-const PROOF = [
-  { icon: ShieldCheck, title: '100% gated', text: 'A person approves every send' },
-  { icon: Buildings, title: 'Per company', text: 'Separate, private workspaces' },
-  { icon: ChatCircleDots, title: 'Asks why', text: 'Surveys when a payment is late' },
-  { icon: PaperPlaneTilt, title: 'Honest receipts', text: 'Queued is never called delivered' },
+const STORY = [
+  {
+    step: 'Find',
+    title: 'It finds the payment that is late.',
+    text: 'PayPulse checks every due date in your loan book and sorts payments into late, due today and coming up.',
+  },
+  {
+    step: 'Draft',
+    title: 'It writes the message for you.',
+    text: 'The name, amount, invoice and date come straight from your records, so the borrower reads the right details.',
+  },
+  {
+    step: 'Approve',
+    title: 'Then it stops and waits.',
+    text: 'A person on your team reads the exact words and decides. Until then, the message cannot be sent.',
+  },
+  {
+    step: 'Deliver',
+    title: 'It tells you what really happened.',
+    text: 'Sent, delivered and read are shown separately. A message that failed says so, with the reason.',
+  },
 ]
 
 const money = (amount: number, currency: string) => `${currency} ${amount.toLocaleString('en-US')}`
@@ -23,14 +39,12 @@ const money = (amount: number, currency: string) => `${currency} ${amount.toLoca
 export function HomePage() {
   return (
     <div className="flint-page">
-      <Hero />
+      <Story />
       <WorksWithBand />
-      <Statement />
+      <ReadFirst />
       <Problem />
       <Solution />
-      <Workflow />
       <Coverage />
-      <Stack />
       <Roles />
       <Plans />
       <Faq />
@@ -39,90 +53,86 @@ export function HomePage() {
   )
 }
 
-function Hero() {
+function Story() {
   return (
-    <section className="flint-hero" id="top">
-      <div className="container-editorial">
-        <Link to="/platform" className="site-announcement">
-          <span className="announcement-badge">New</span>
-          <span>PayPulse can now ask borrowers why a payment is late</span>
-          <ArrowRight size={13} weight="bold" aria-hidden="true" />
-        </Link>
-      </div>
-      <div className="container-editorial flint-hero-grid">
-        <Reveal className="flint-hero-copy">
-          <span className="eyebrow-pill flint-eyebrow">
-            <span className="pulse-dot" />
-            <span>Agentic recovery, human-approved</span>
-          </span>
-          <h1 className="flint-hero-title">
-            Agentic speed.
-            <br />
-            <span>Human control.</span>
-          </h1>
-          <p className="flint-hero-lead">
-            PayPulse runs the loan-return loop for your lending company. It finds payments that are due, drafts respectful
-            WhatsApp reminders, waits for your approval, then checks delivery.
-          </p>
-          <div className="hero-cta-cluster">
-            <PillLink to="/onboarding">Get Started</PillLink>
-            <a href="#agent-demo" className="btn-secondary-link">
-              <span>See the agent work</span>
-              <ArrowRight size={15} weight="bold" aria-hidden="true" />
-            </a>
-          </div>
-          <div className="flint-proof-rail">
-            {PROOF.map(({ icon: Icon, title, text }) => (
-              <div key={title} className="flint-proof-item">
-                <span className="flint-proof-icon"><Icon size={18} weight="bold" aria-hidden="true" /></span>
-                <span><strong>{title}</strong>{text}</span>
+    <section className="story" id="top">
+      <StoryStage />
+      <div className="story-panels">
+        <div className="story-panel story-hero">
+          <div className="container-editorial">
+            <div className="story-copy">
+              <h1 className="story-title">
+                Agentic speed.
+                <br />
+                <span>Human control.</span>
+              </h1>
+              <p className="story-lead">
+                PayPulse finds late loan payments, writes a respectful WhatsApp reminder for each one, and sends nothing until
+                your team approves it.
+              </p>
+              <div className="hero-cta-cluster">
+                <PillLink to="/onboarding">Get Started</PillLink>
+                <a href="#agent-demo" className="btn-pill btn-pill-ghost">
+                  <span>Try the agent</span>
+                  <ArrowDown size={16} weight="bold" aria-hidden="true" />
+                </a>
               </div>
-            ))}
-          </div>
-        </Reveal>
-
-        <Reveal className="flint-hero-art">
-          <div className="flint-loop-shell" role="img" aria-label={`The PayPulse loop: ${LOOP.join(', ')}`}>
-            <div className="flint-loop-glow flint-loop-glow-a" />
-            <div className="flint-loop-glow flint-loop-glow-b" />
-            <svg className="flint-loop-svg" viewBox="0 0 520 520" aria-hidden="true">
-              <defs>
-                <linearGradient id="flintLoopGradient" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="var(--color-primary)" />
-                  <stop offset="48%" stopColor="var(--color-primary-lift)" />
-                  <stop offset="100%" stopColor="var(--color-primary-glow)" />
-                </linearGradient>
-                <filter id="flintLoopShadow" x="-40%" y="-40%" width="180%" height="180%">
-                  <feGaussianBlur stdDeviation="9" />
-                </filter>
-              </defs>
-              <g fill="none" strokeLinecap="round">
-                <circle cx="260" cy="260" r="178" stroke="rgba(15,23,42,0.07)" strokeWidth="30" />
-                <circle cx="260" cy="260" r="178" stroke="url(#flintLoopGradient)" strokeWidth="14" strokeDasharray="250 868" filter="url(#flintLoopShadow)" opacity="0.45" />
-                <circle cx="260" cy="260" r="178" stroke="url(#flintLoopGradient)" strokeWidth="8" strokeDasharray="250 868" />
-              </g>
-              <circle cx="260" cy="82" r="7" fill="var(--color-primary)" />
-              <circle cx="438" cy="260" r="7" fill="var(--color-primary-lift)" />
-              <circle cx="260" cy="438" r="7" fill="var(--color-obsidian)" />
-              <circle cx="82" cy="260" r="7" fill="var(--color-primary-bright)" />
-            </svg>
-            <div className="flint-loop-core">
-              <span className="flint-loop-kicker">PayPulse agent</span>
-              <span className="flint-loop-mark"><Sparkle size={30} weight="duotone" aria-hidden="true" /></span>
-              <strong>Return loop active</strong>
-              <span className="flint-loop-kicker">Human gated</span>
             </div>
-            {LOOP.map((label, index) => (
-              <div key={label} className={`flint-loop-node loop-node-${'abcdef'[index]}`}>
-                <span>0{index + 1}</span> {label}
-              </div>
-            ))}
           </div>
-          <p className="flint-hero-caption">
-            <span className="pulse-dot pulse-dot-bright" />
-            <span>Six steps, one approval gate, a smarter next cycle</span>
-          </p>
-        </Reveal>
+        </div>
+        {STORY.map(({ step, title, text }) => (
+          <div key={step} className={`story-panel ${step === 'Approve' ? 'is-waiting' : ''}`}>
+            <div className="container-editorial">
+              <div className="story-copy">
+                <span className="story-step">{step}</span>
+                <h2 className="story-heading">{title}</h2>
+                <p className="story-lead">{text}</p>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function ReadFirst() {
+  const loans = COMPANIES[0].loans.slice(0, 3)
+  return (
+    <section className="flint-section read-first">
+      <div className="container-editorial">
+        <SectionHead eyebrow="The review screen" title="Read every word before it leaves.">
+          The borrower, the amount and the full message sit side by side.<span className="lens-hint"> Move over the picture to look closer.</span>
+        </SectionHead>
+        <figure className="review-tilt">
+          <Lens>
+            <div className="review-window">
+              <div className="review-bar"><strong>Reminders</strong><span>{COMPANIES[0].name}</span></div>
+              <div className="review-body">
+                <ul className="review-list">
+                  {loans.map((loan, index) => {
+                    const pill = bucketPill(loan)
+                    return (
+                      <li key={loan.invoice} className={index === 0 ? 'is-open' : ''}>
+                        <span><strong>{loan.borrower}</strong><small className="font-mono">{loan.invoice}</small></span>
+                        <span><b className="font-mono tabular-nums">{money(loan.amount, 'PKR')}</b><StatusPill tone={pill.tone}>{pill.label}</StatusPill></span>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <div className="review-message">
+                  <small>To Tariq Mehmood, <span className="font-mono">+92 314 842 1903</span></small>
+                  <p>
+                    Hello Tariq Mehmood, this is a reminder from Indus Microfinance. Your payment of PKR 68,500 for invoice
+                    IMF-2041 was due on 28 November 2026. Please arrange the payment at your earliest convenience. Thank you.
+                  </p>
+                  <div className="review-actions"><span>Reject</span><span className="is-main"><Check size={15} weight="bold" aria-hidden="true" /> Approve</span></div>
+                </div>
+              </div>
+            </div>
+          </Lens>
+          <figcaption>Sample records. No real borrower is shown.</figcaption>
+        </figure>
       </div>
     </section>
   )
@@ -159,27 +169,6 @@ function WorksWithBand() {
   )
 }
 
-function Statement() {
-  return (
-    <section className="flint-section flint-quote-section">
-      <div className="container-editorial">
-        <Reveal>
-          <div className="flint-quote-card">
-            <p className="site-statement">
-              The speed of an assistant, with the discipline of a branch manager. Drafts arrive ready, but nothing reaches a
-              borrower until you approve it.
-            </p>
-            <div className="site-statement-source">
-              <span className="flint-quote-avatar"><ShieldCheck size={18} weight="bold" aria-hidden="true" /></span>
-              <span><strong>The PayPulse promise</strong><small>Built into every reminder and every survey</small></span>
-            </div>
-          </div>
-        </Reveal>
-      </div>
-    </section>
-  )
-}
-
 function Problem() {
   return (
     <section className="flint-section flint-problem-section" id="problem">
@@ -193,7 +182,7 @@ function Problem() {
             <span className="flint-problem-number">01</span>
             <h3>The ledger and the conversation drift apart.</h3>
             <p>Due dates live in a spreadsheet, reminders live on a phone and delivery proof lives somewhere else. Matching them takes the whole morning.</p>
-            <div className="flint-problem-foot"><Table size={17} weight="bold" aria-hidden="true" /> Ledger, message and receipt in one place</div>
+            <div className="flint-problem-foot"><Table size={17} weight="bold" aria-hidden="true" /> Loan book, message and receipt in one place</div>
           </article>
           <article className="flint-problem-card">
             <span className="flint-problem-number">02</span>
@@ -219,17 +208,6 @@ function Solution() {
           PayPulse watches the loan book, prepares respectful drafts and brings your team in at the exact moment a decision is
           needed.
         </SectionHead>
-        <Reveal className="flint-loop-steps" stagger>
-          {LOOP_STEPS.map((label, index) => (
-            <div key={label} className="flint-loop-step">
-              <span className="font-mono">0{index + 1}</span>
-              <strong>{label}</strong>
-              {index < LOOP_STEPS.length - 1 ? (
-                <span className="flint-loop-arrow"><ArrowRight size={14} weight="bold" aria-hidden="true" /></span>
-              ) : null}
-            </div>
-          ))}
-        </Reveal>
         <Reveal className="flint-sim-showcase bezel-dark-outer">
           <Simulator />
         </Reveal>
@@ -276,7 +254,7 @@ function Simulator() {
               <li key={step.tool + index} className="sim-trace-step">
                 <span className="sim-step-number">{index + 1}</span>
                 <div>
-                  <div className="sim-step-head"><code>{step.tool}</code><span>{step.source}</span></div>
+                  <div className="sim-step-head"><strong>{step.tool}</strong><span>{step.source}</span></div>
                   <p>{step.detail}</p>
                 </div>
               </li>
@@ -301,58 +279,6 @@ function Simulator() {
         </div>
       </div>
     </div>
-  )
-}
-
-function Workflow() {
-  const [active, setActive] = useState(0)
-  const stage = PIPELINE[active]
-  return (
-    <section className="flint-section flint-work-section" id="workflow">
-      <div className="container-editorial">
-        <SectionHead eyebrow="From ledger to receipt" title="Built like an operator, not a chatbot.">
-          Exact date checks, visible steps, separate companies and a strict approval line. The agent assists and your policy
-          decides.
-        </SectionHead>
-        <Reveal className="pipeline-layout">
-          <div className="pipeline-steps-rail" role="group" aria-label="Workflow stages">
-            {PIPELINE.map((item, index) => (
-              <button
-                key={item.tag}
-                type="button"
-                className={`pipeline-step-btn ${index === active ? 'active' : ''}`}
-                aria-pressed={index === active}
-                onClick={() => setActive(index)}
-              >
-                <span className="step-num-badge">0{index + 1}</span>
-                <span className="pipeline-step-copy"><strong>{item.title}</strong><small>{item.tag}</small></span>
-                <ArrowRight size={16} weight="bold" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          <div className="bezel-outer">
-            <div className="bezel-inner pipeline-panel" aria-live="polite">
-              <div key={stage.tag} className="site-swap">
-                <div className="site-row-between">
-                  <Eyebrow>Stage 0{active + 1}</Eyebrow>
-                  <StatusPill tone="emerald">{stage.tag}</StatusPill>
-                </div>
-                <h3>{stage.title}</h3>
-                <p>{stage.summary}</p>
-                <div className="site-code">
-                  <span>{stage.panel}</span>
-                  <pre>{stage.lines.join('\n')}</pre>
-                </div>
-              </div>
-              <p className="pipeline-rule">
-                <ShieldCheck size={18} weight="bold" aria-hidden="true" />
-                <span><strong>Always true:</strong> {stage.rule}</span>
-              </p>
-            </div>
-          </div>
-        </Reveal>
-      </div>
-    </section>
   )
 }
 
@@ -391,7 +317,7 @@ function Coverage() {
                     ))}
                   </div>
                 </div>
-                <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Sample payments">
+                <div className="data-table-wrap sample-table" tabIndex={0} role="region" aria-label="Sample payments">
                   <table className="ledger-table">
                     <thead><tr><th>Borrower</th><th>Invoice</th><th>Amount</th><th>Due date</th><th>Status</th></tr></thead>
                     <tbody key={`${companyId}-${filter}`} className="site-swap">
@@ -424,8 +350,8 @@ function Coverage() {
                 <p>Every draft waits until someone on your team checks the recipient, the amount and the words.</p>
               </div>
               <div className="bento-policy">
-                <div><span>Sending rule</span><span className="font-mono">Enforced</span></div>
-                <code>reviewer_confirmed === true</code>
+                <div><span>Sending rule</span><span className="font-mono">Always on</span></div>
+                <strong>A person approves every message</strong>
                 <small>A test run is offered before every real WhatsApp send.</small>
               </div>
             </div>
@@ -474,50 +400,6 @@ function Coverage() {
                 <p className="bento-foot">Borrowers, history and access stay separate for each company.</p>
                 <PillLink to="/onboarding" tone="dark" className="is-small">Create yours</PillLink>
               </div>
-            </div>
-          </div>
-        </Reveal>
-      </div>
-    </section>
-  )
-}
-
-function Stack() {
-  return (
-    <section className="flint-section flint-integrations-section" id="stack">
-      <div className="container-editorial">
-        <SectionHead eyebrow="Channels and tools" title="Runs inside the tools your team already trusts.">
-          WhatsApp and AI drafting work today. Google Sheets, Gemini and Gmail are planned, and we say so.
-        </SectionHead>
-        <Reveal className="integration-split-grid">
-          <div className="bezel-outer">
-            <div className="bezel-inner site-card-pad">
-              <div className="site-row-between">
-                <h3>AI and Google</h3>
-                <Link to="/integrations" className="status-pill status-info">See all integrations</Link>
-              </div>
-              <div className="integration-list-row">
-                {STACK_TILES.map((tile) => (
-                  <div key={tile.name} className="integration-tile">
-                    <div className="site-row-between"><strong>{tile.name}</strong><StatusPill tone={tile.tone}>{tile.status}</StatusPill></div>
-                    <p>{tile.text}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="bezel-dark-outer">
-            <div className="bezel-dark-inner site-card-pad site-rails">
-              <div>
-                <Eyebrow dark>WhatsApp channels</Eyebrow>
-                <h3>Green-API and Meta Cloud API, your choice.</h3>
-                <p>Link a WhatsApp number by QR code, or use an approved Meta business sender with message templates.</p>
-              </div>
-              <ul>
-                <li className="is-lead"><div><strong>Green-API</strong><small>Reminders, surveys and replies</small></div><StatusPill tone="emerald">Available</StatusPill></li>
-                <li><div><strong>Meta Cloud API</strong><small>Approved business templates</small></div><StatusPill tone="emerald">Available</StatusPill></li>
-              </ul>
-              <PillLink to="/integrations" className="is-wide">Explore integrations</PillLink>
             </div>
           </div>
         </Reveal>

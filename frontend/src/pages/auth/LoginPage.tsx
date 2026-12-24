@@ -103,7 +103,7 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
 
   const googleButtonRef = useRef<HTMLDivElement | null>(null)
-  const googleReadyClientId = providers?.google.enabled ? providers.google.client_id : null
+  const googleReadyClientId = providers?.google?.enabled ? providers.google.client_id : null
 
   useEffect(() => {
     let active = true

@@ -35,11 +35,22 @@ it('filters the sample ledger and switches company', async () => {
   expect(table.getByText('No sample payments here.')).toBeInTheDocument()
 })
 
-it('explains each workflow stage when it is chosen', async () => {
-  const user = userEvent.setup()
-  show()
-  await user.click(screen.getByRole('button', { name: /Human approval/ }))
-  expect(screen.getByRole('heading', { name: 'Human approval' })).toBeInTheDocument()
+it('tells the whole story in words, with the 3D picture hidden from screen readers', () => {
+  const { container } = show()
+  expect(screen.getByRole('heading', { level: 1, name: /Agentic speed/ })).toBeInTheDocument()
+  for (const name of [/finds the payment/, /writes the message/, /stops and waits/, /what really happened/]) {
+    expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument()
+  }
+  const stage = container.querySelector('.story-stage')!
+  expect(stage).toHaveAttribute('aria-hidden', 'true')
+  // This test browser has no 3D, so the still picture must be there instead.
+  expect(stage).not.toHaveClass('is-live')
+  expect(stage.querySelectorAll('.story-still-card')).toHaveLength(3)
+})
+
+it('shows visitors words, not program code', () => {
+  const { container } = show()
+  expect(container.textContent).not.toMatch(/reviewer_confirmed|dry_run|allow_retry|[a-z]+_[a-z]+/)
 })
 
 it('opens one question at a time', async () => {

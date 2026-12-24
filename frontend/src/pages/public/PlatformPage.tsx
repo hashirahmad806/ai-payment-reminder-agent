@@ -1,5 +1,7 @@
-import { CAPABILITIES, PLATFORM_POINTS } from '../../components/public/publicData'
-import { Eyebrow, PillLink, Reveal } from '../../components/public/PublicPrimitives'
+import { ArrowRight, ShieldCheck } from '@phosphor-icons/react'
+import { useState } from 'react'
+import { CAPABILITIES, PIPELINE, PLATFORM_POINTS } from '../../components/public/publicData'
+import { Eyebrow, PillLink, Reveal, SectionHead, StatusPill } from '../../components/public/PublicPrimitives'
 import { Link } from 'react-router-dom'
 
 export function PlatformPage() {
@@ -19,6 +21,8 @@ export function PlatformPage() {
           </div>
         </div>
       </section>
+
+      <Workflow />
 
       <section className="section-breath">
         <div className="container-editorial">
@@ -53,5 +57,56 @@ export function PlatformPage() {
         </div>
       </section>
     </>
+  )
+}
+
+function Workflow() {
+  const [active, setActive] = useState(0)
+  const stage = PIPELINE[active]
+  return (
+    <section className="flint-section flint-work-section" id="workflow">
+      <div className="container-editorial">
+        <SectionHead eyebrow="Step by step" title="Six stages, from record to receipt.">
+          Choose a stage to see what it reads, what it may do and the rule it always follows.
+        </SectionHead>
+        <Reveal className="pipeline-layout">
+          <div className="pipeline-steps-rail" role="group" aria-label="Workflow stages">
+            {PIPELINE.map((item, index) => (
+              <button
+                key={item.tag}
+                type="button"
+                className={`pipeline-step-btn ${index === active ? 'active' : ''}`}
+                aria-pressed={index === active}
+                onClick={() => setActive(index)}
+              >
+                <span className="step-num-badge">0{index + 1}</span>
+                <span className="pipeline-step-copy"><strong>{item.title}</strong><small>{item.tag}</small></span>
+                <ArrowRight size={16} weight="bold" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          <div className="bezel-outer">
+            <div className="bezel-inner pipeline-panel" aria-live="polite">
+              <div key={stage.tag} className="site-swap">
+                <div className="site-row-between">
+                  <Eyebrow>Stage 0{active + 1}</Eyebrow>
+                  <StatusPill tone="emerald">{stage.tag}</StatusPill>
+                </div>
+                <h3>{stage.title}</h3>
+                <p>{stage.summary}</p>
+                <div className="site-code">
+                  <span>{stage.panel}</span>
+                  <pre>{stage.lines.join('\n')}</pre>
+                </div>
+              </div>
+              <p className="pipeline-rule">
+                <ShieldCheck size={18} weight="bold" aria-hidden="true" />
+                <span><strong>Always true:</strong> {stage.rule}</span>
+              </p>
+            </div>
+          </div>
+        </Reveal>
+      </div>
+    </section>
   )
 }

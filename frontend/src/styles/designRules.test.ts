@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import tokens from './tokens.css?raw'
 
-const sheets = import.meta.glob<string>(['./design.css', './site.css', './workspace.css'], {
+const sheets = import.meta.glob<string>(['./design.css', './site.css', './story.css', './workspace.css'], {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -41,6 +41,7 @@ describe('colour theme (WCAG AA)', () => {
   it.each([
     ...['ink', 'ink-secondary', 'ink-muted', 'primary-strong'].flatMap(onLight),
     ...['on-dark', 'on-dark-secondary', 'on-dark-muted', 'on-dark-subtle'].flatMap(onDark),
+    ['wait', 'obsidian', 4.5],
     ['on-primary', 'primary-strong', 4.5],
     ['on-primary', 'primary-strong-hover', 4.5],
     ['on-primary', 'danger', 4.5],
@@ -62,7 +63,7 @@ describe('stylesheets keep to the design system', () => {
     [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((rule) => ({ where: `${file} ${rule[1].trim().split('\n').at(-1)}`, body: rule[2] })),
   )
 
-  it('reads all three stylesheets', () => {
+  it('reads all four stylesheets', () => {
     expect(rules.length).toBeGreaterThan(400)
   })
 
