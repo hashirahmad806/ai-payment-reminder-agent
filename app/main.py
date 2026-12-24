@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Security, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.security import APIKeyHeader
@@ -44,10 +44,19 @@ from app.services.reminder_service import (
     send_approved_reminders,
     sync_green_api_delivery_statuses,
 )
+from app.services.survey_service import (
+    apply_delivery_status,
+    InboundMessage,
+    green_api_inbound,
+    meta_inbound,
+    process_inbound,
+    send_followup,
+)
 from app.services.webhook_service import (
     process_green_api_webhook_payload,
     process_whatsapp_webhook_payload,
     verify_webhook_signature,
+    whatsapp_receipts,
 )
 from app.services.whatsapp_diagnostics import get_whatsapp_diagnostics
 from app.tools.customer_tools import (
@@ -62,6 +71,7 @@ from app.tools.reminder_tools import (
     set_reminder_approval_status,
 )
 from app.tools.report_tools import generate_reminder_report, get_reminder_history
+from app.workspace_api import build_workspace_router
 
 VALID_DUE_FILTER_TYPES = {"all", "overdue", "due_today", "upcoming"}
 
@@ -582,6 +592,10 @@ def create_app(
             },
         )
 
+    def read_survey_replies(messages: list[InboundMessage], background: BackgroundTasks) -> None:
+        for survey_id in process_inbound(messages, session_factory):
+            background.add_task(send_followup, survey_id, session_factory, whatsapp_client)
+
     @fastapi_app.get(
         "/webhooks/whatsapp",
         tags=["Webhooks"],
@@ -610,7 +624,9 @@ def create_app(
         "/webhooks/whatsapp",
         tags=["Webhooks"],
     )
-    async def receive_whatsapp_webhook(request: Request) -> dict[str, Any]:
+    async def receive_whatsapp_webhook(
+        request: Request, background: BackgroundTasks
+    ) -> dict[str, Any]:
         """Ingest async Meta WhatsApp delivery status updates (sent, delivered, read, failed)."""
         raw_body = await request.body()
         app_secret = get_whatsapp_settings(
@@ -635,13 +651,20 @@ def create_app(
             payload,
             session_factory=session_factory,
         )
+        for message_id, state, reason in whatsapp_receipts(payload):
+            apply_delivery_status(message_id, state, reason, session_factory)
+        # Without a secret anyone could post here, so borrower replies are not trusted.
+        if app_secret.strip():
+            read_survey_replies(meta_inbound(payload), background)
         return {"status": "ok", **result}
 
     @fastapi_app.post(
         "/webhooks/green-api",
         tags=["Webhooks"],
     )
-    async def receive_green_api_webhook(request: Request) -> dict[str, Any]:
+    async def receive_green_api_webhook(
+        request: Request, background: BackgroundTasks
+    ) -> dict[str, Any]:
         """Ingest async Green-API outgoing delivery status updates (sent, delivered, read, failed)."""
         expected_token = get_green_api_settings(
             require_configured=False
@@ -672,7 +695,26 @@ def create_app(
             payload,
             session_factory=session_factory,
         )
+        if isinstance(payload, dict) and payload.get("typeWebhook") == "outgoingMessageStatus":
+            apply_delivery_status(
+                str(payload.get("idMessage") or ""),
+                str(payload.get("status") or "").lower(),
+                None,
+                session_factory,
+            )
+        if expected_token:
+            read_survey_replies(green_api_inbound(payload), background)
         return {"status": "ok", **result}
+
+    # Workspace dependencies resolve their database session from app.state.
+    fastapi_app.state.session_factory = session_factory
+    fastapi_app.include_router(
+        build_workspace_router(
+            require_api_key_dep=require_api_key,
+            session_factory=session_factory,
+            whatsapp_client=whatsapp_client,
+        )
+    )
 
     return fastapi_app
 

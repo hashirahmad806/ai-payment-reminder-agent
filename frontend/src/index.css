@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './styles/tokens.css';
+@import './styles/design.css';
 
 @theme {
   --font-heading: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -16,6 +17,8 @@
 
   body {
     margin: 0;
+    font-size: var(--type-lg);
+    line-height: 1.6;
     min-height: 100dvh;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -27,6 +30,8 @@
   h3,
   h4 {
     font-family: var(--font-heading);
+    letter-spacing: -0.025em;
+    color: var(--color-ink);
   }
 
   button:not(:disabled),
@@ -38,6 +43,13 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Shown when a page crashes or the server cannot be reached. */
+.crash-screen { display: flex; min-height: 60dvh; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px 20px; text-align: center; }
+.crash-screen :is(h1, h2) { font-size: var(--type-3xl); font-weight: 800; }
+.crash-screen p { max-width: 46ch; color: var(--color-ink-muted); }
+.crash-screen > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+.crash-screen-icon { display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 16px; background: var(--color-danger-soft); color: var(--color-danger); }
 
 @keyframes modalEnter {
   from {
@@ -73,9 +85,14 @@
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
 }

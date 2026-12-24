@@ -1,3 +1,4 @@
+﻿"""Settings: OpenAI/LLM and WhatsApp/Green-API. Also auth/google settings."""
 import os
 from pathlib import Path
 
@@ -180,6 +181,15 @@ def get_whatsapp_settings(require_configured: bool = True) -> WhatsAppSettings:
     return settings
 
 
+def get_survey_template() -> tuple[str, str]:
+    """Approved Meta template (name, language) for late-payment surveys."""
+    load_dotenv(ENV_PATH, override=False)
+    return (
+        os.getenv("WHATSAPP_SURVEY_TEMPLATE_NAME", "").strip(),
+        os.getenv("WHATSAPP_SURVEY_TEMPLATE_LANGUAGE", "").strip() or "en",
+    )
+
+
 def get_llm_settings(require_configured: bool = True) -> LLMSettings:
     """Read OpenAI or Groq LLM configuration from environment / .env."""
     load_dotenv(ENV_PATH, override=False)
@@ -240,3 +250,9 @@ def get_llm_settings(require_configured: bool = True) -> LLMSettings:
         )
 
     return settings
+
+
+def get_google_oauth_client_id() -> str:
+    """Return configured Google OAuth client id (empty when not configured)."""
+    load_dotenv(ENV_PATH, override=False)
+    return os.getenv("GOOGLE_CLIENT_ID", "").strip()

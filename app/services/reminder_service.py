@@ -1,11 +1,11 @@
-import argparse
+﻿import argparse
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.database.connection import SessionLocal, ensure_reminder_delivery_columns
+from app.database.connection import SessionLocal, ensure_database_schema
 from app.database.models import Customer, Payment, Reminder
 from app.integrations.whatsapp import GreenAPIClient, WhatsAppClient, get_active_whatsapp_client
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
@@ -141,6 +141,7 @@ def send_approved_reminders(
     verbose: bool = True,
     client: WhatsAppClient | GreenAPIClient | None = None,
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> ReminderDispatchSummary:
     """Send approved reminders (or one reminder_id) via active WhatsApp provider."""
     whatsapp_client = None if dry_run else (client or get_active_whatsapp_client())
@@ -152,13 +153,19 @@ def send_approved_reminders(
     results: list[dict[str, object]] = []
 
     with session_factory() as session:
-        ensure_reminder_delivery_columns(session.get_bind())
+        ensure_database_schema(session.get_bind())
         query = (
             session.query(Reminder, Payment, Customer)
             .join(Payment, Reminder.payment_id == Payment.payment_id)
             .join(Customer, Reminder.customer_id == Customer.customer_id)
             .filter(Reminder.status == "approved")
         )
+        if company_id is not None:
+            query = query.filter(
+                Reminder.company_id == company_id,
+                Payment.company_id == company_id,
+                Customer.company_id == company_id,
+            )
         if reminder_id is not None:
             query = query.filter(Reminder.reminder_id == reminder_id)
 
@@ -388,6 +395,7 @@ def sync_green_api_delivery_statuses(
     minutes: int = 1440,
     client: GreenAPIClient | None = None,
     session_factory: Callable[[], Session] = SessionLocal,
+    company_id: str | None = None,
 ) -> dict[str, int]:
     """Sync outgoing message receipts ('sent'/'delivered'/'read') from Green-API journal."""
     green_client = client or GreenAPIClient()
@@ -398,15 +406,14 @@ def sync_green_api_delivery_statuses(
     checked = 0
     updated = 0
     with session_factory() as session:
-        ensure_reminder_delivery_columns(session.get_bind())
-        rows = (
-            session.query(Reminder)
-            .filter(
-                Reminder.status == "sent",
-                Reminder.whatsapp_message_id.is_not(None),
-            )
-            .all()
+        ensure_database_schema(session.get_bind())
+        q = session.query(Reminder).filter(
+            Reminder.status == "sent",
+            Reminder.whatsapp_message_id.is_not(None),
         )
+        if company_id is not None:
+            q = q.filter(Reminder.company_id == company_id)
+        rows = q.all()
         for reminder in rows:
             checked += 1
             msg_id = str(reminder.whatsapp_message_id or "").strip()

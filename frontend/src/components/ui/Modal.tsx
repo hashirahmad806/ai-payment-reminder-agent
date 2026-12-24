@@ -1,5 +1,8 @@
 import { X } from '@phosphor-icons/react'
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'
 
 interface ModalProps {
   open: boolean
@@ -19,12 +22,38 @@ export function Modal({
   maxWidthClass = 'max-w-lg',
 }: ModalProps) {
   const titleId = useId()
+  const panelRef = useRef<HTMLDivElement | null>(null)
+
+  // Move focus into the dialog, then hand it back to whatever opened it.
+  useEffect(() => {
+    if (!open) return
+    const panel = panelRef.current
+    const opener = document.activeElement
+    if (panel && !panel.contains(opener)) panel.focus()
+    return () => {
+      if (opener instanceof HTMLElement && !panel?.contains(opener)) opener.focus()
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
+        return
+      }
+      const panel = panelRef.current
+      if (event.key !== 'Tab' || !panel) return
+      const items = panel.querySelectorAll<HTMLElement>(FOCUSABLE)
+      const first = items[0]
+      const last = items[items.length - 1]
+      const current = document.activeElement
+      if (event.shiftKey && (current === first || current === panel)) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && (current === last || !panel.contains(current))) {
+        event.preventDefault()
+        first?.focus()
       }
     }
     window.addEventListener('keydown', handleKey)
@@ -33,7 +62,8 @@ export function Modal({
 
   if (!open) return null
 
-  return (
+  // Rendered at the page root: an animated ancestor would otherwise trap the overlay.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-[2px]"
       role="dialog"
@@ -46,7 +76,10 @@ export function Modal({
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={[
+          'outline-none',
           'w-full bg-[var(--color-surface)] border border-[var(--color-border)]',
           'rounded-2xl shadow-[var(--shadow-modal)] animate-modal-enter overflow-hidden',
           maxWidthClass,
@@ -75,6 +108,7 @@ export function Modal({
         </div>
         <div className="p-6 max-h-[80dvh] overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

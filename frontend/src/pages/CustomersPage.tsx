@@ -247,7 +247,7 @@ export function CustomersPage({
                       <StatusBadge status={payment.status} />
                     </td>
                     <td className="py-3.5 px-6 text-xs text-[var(--color-ink-muted)]">
-                      {formatShortDate(payment.paid_date)}
+                      {payment.paid_date ? formatShortDate(payment.paid_date) : '—'}
                     </td>
                   </tr>
                 ))}
