@@ -4,8 +4,10 @@ import { Link, Outlet, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { PayPulseMark } from '../components/public/PayPulseMark'
 import { PillLink, PublicBrand, Reveal } from '../components/public/PublicPrimitives'
-import { usePageCurtain, usePointerEffects } from '../lib/publicMotion'
+import { usePageCurtain, usePointerEffects, useSmoothScroll } from '../lib/publicMotion'
+import 'lenis/dist/lenis.css'
 import '../styles/site.css'
+import '../styles/story.css'
 
 const YEAR = new Date().getFullYear()
 
@@ -27,6 +29,13 @@ const MENU_GROUPS = [
       { to: '/app/overview', label: 'Open Dashboard' },
     ],
   },
+]
+
+const NAV_LINKS = [
+  { to: '/platform', label: 'How it works' },
+  { to: '/solutions', label: 'Solutions' },
+  { to: '/integrations', label: 'Integrations' },
+  { to: '/#plans', label: 'Plans' },
 ]
 
 const FOOTER_GROUPS = [
@@ -59,9 +68,9 @@ const FOOTER_GROUPS = [
 ]
 
 const SAFETY = [
-  'Human gate: reviewer_confirmed = true',
-  'Failed retry: allow_retry_failed = true',
-  'Test run by default: dry_run = true',
+  'A person approves every message',
+  'A failed message is retried only when you choose',
+  'Every send starts as a test run',
   'WhatsApp: Green-API or Meta Cloud API',
 ]
 
@@ -69,6 +78,7 @@ export function PublicLayout() {
   const { pathname, hash } = useLocation()
   const { curtainRef, onClickCapture } = usePageCurtain()
   usePointerEffects()
+  useSmoothScroll(pathname)
 
   const [menuOpen, setMenuOpen] = useState(false)
   // The menu belongs to the page it was opened on, so any page change closes it.
@@ -119,6 +129,11 @@ export function PublicLayout() {
             <span>Menu</span>
           </button>
           <PublicBrand />
+          <div className="public-nav-links">
+            {NAV_LINKS.map((link) => (
+              <Link key={link.to} to={link.to} aria-current={pathname === link.to ? 'page' : undefined}>{link.label}</Link>
+            ))}
+          </div>
           <NavActions />
         </nav>
       </header>
@@ -192,7 +207,7 @@ function PublicMenu({ pathname, onClose }: { pathname: string; onClose: () => vo
   }
 
   return (
-    <div className="public-menu-overlay open" onKeyDown={onKeyDown}>
+    <div className="public-menu-overlay open" data-lenis-prevent onKeyDown={onKeyDown}>
       <section ref={panelRef} className="public-menu-panel" role="dialog" aria-modal="true" aria-label="PayPulse navigation">
         <header className="public-menu-header">
           <button
@@ -297,8 +312,8 @@ function PublicFooter() {
           </nav>
         </div>
 
-        <section className="footer-safety" aria-label="Safety surface">
-          <h2 className="footer-safety-title">Safety Surface</h2>
+        <section className="footer-safety" aria-label="Safety rules">
+          <h2 className="footer-safety-title">Always true</h2>
           <div className="footer-safety-list">
             {SAFETY.map((rule) => (
               <div key={rule} className="footer-safety-item">

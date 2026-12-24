@@ -1,0 +1,117 @@
+/* The home page story: words scroll past a 3D picture that stays in place. */
+.story { position: relative; background: radial-gradient(90% 70% at 74% 42%, var(--color-obsidian-panel) 0%, var(--color-obsidian) 48%, var(--color-obsidian-deep) 100%); color: var(--color-on-dark); }
+.story-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+.story-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 500ms var(--ease-out-snappy); }
+.story-stage.is-live .story-canvas { opacity: 1; }
+.story-panels { position: relative; margin-top: -100svh; }
+.story-panel { display: flex; min-height: 100svh; align-items: center; padding-block: 104px 48px; }
+.story-panel > .container-editorial { width: 100%; }
+.story-copy { width: min(100%, 500px); }
+.story-hero .story-copy { width: min(100%, 590px); }
+.story-title { margin: 0 0 24px; font-size: clamp(2.9rem, 6.4vw, 5.6rem); font-weight: 800; line-height: 0.98; letter-spacing: -0.035em; color: var(--color-on-dark); }
+.story-title span { color: var(--color-primary-lift); }
+.story-heading { margin: 0 0 18px; font-size: clamp(2rem, 4vw, 3.3rem); font-weight: 700; line-height: 1.06; color: var(--color-on-dark); text-wrap: balance; }
+.story-lead { max-width: 46ch; font-size: var(--type-xl); line-height: 1.6; color: var(--color-on-dark-secondary); }
+.story-hero .story-lead { margin-bottom: 32px; }
+.story-step { display: inline-block; margin-bottom: 14px; font-size: var(--type-lg); font-weight: 600; color: var(--color-primary-lift); }
+.story-panel.is-waiting .story-step { color: var(--color-wait); }
+.story :focus-visible { outline-color: var(--color-primary-glow); }
+
+/* Shown while the 3D picture loads slowly, and instead of it when it cannot run. */
+.story-still { position: absolute; top: 50%; right: max(6vw, calc((100vw - 1220px) / 2)); width: 380px; height: 420px; translate: 0 -50%; perspective: 1200px; transform-style: preserve-3d; animation: siteSwap 500ms 1500ms var(--ease-out-snappy) both; }
+.story-stage.is-live .story-still { display: none; }
+.story-still-card { position: absolute; display: grid; width: 100%; gap: 4px; padding: 26px; border-radius: 22px; background: var(--color-surface); box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.5); color: var(--color-ink); }
+.story-still-card strong { font-family: var(--font-heading); font-size: var(--type-2xl); }
+.story-still-card span { font-size: var(--type-sm); color: var(--color-ink-muted); }
+.story-still-card b { margin-top: 14px; font-size: var(--type-4xl); }
+.story-still-card i { width: fit-content; margin-top: 8px; font-style: normal; }
+.story-still-card:nth-child(1) { transform: translate3d(34px, 0, -180px) rotateX(18deg) rotateY(-20deg); opacity: 0.5; }
+.story-still-card:nth-child(2) { transform: translate3d(16px, 74px, -90px) rotateX(12deg) rotateY(-20deg); opacity: 0.78; }
+.story-still-card:nth-child(3) { transform: translate3d(0, 160px, 0) rotateX(6deg) rotateY(-20deg); }
+
+/* Main links, on screens with room for them */
+.public-nav-links { display: none; }
+@media (min-width: 1024px) {
+  .public-nav-pill > .nav-menu-trigger { display: none; }
+  .public-nav-pill > .public-nav-brand { justify-self: start; padding-left: 8px; }
+  .public-nav-links { display: flex; gap: 4px; }
+  .public-nav-links a { display: inline-flex; min-height: 44px; align-items: center; padding-inline: 14px; border-radius: 12px; font-size: var(--type-md); font-weight: 600; color: var(--color-ink-secondary); transition: background-color var(--duration-fast), color var(--duration-fast); }
+  .public-nav-links a:hover, .public-nav-links a[aria-current] { background: var(--color-surface-subtle); color: var(--color-ink); }
+}
+
+/* The review screen lies back, then stands up as it is scrolled into view. */
+.review-tilt { margin: 0; perspective: 1400px; }
+.review-tilt figcaption { margin-top: 16px; font-size: var(--type-sm); color: var(--color-ink-muted); text-align: center; }
+.lens { position: relative; overflow: hidden; border: 1px solid var(--color-border); border-radius: 24px; box-shadow: var(--shadow-diffuse); transform-origin: 50% 100%; }
+.lens-glass { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; clip-path: circle(110px at var(--lens-x, 50%) var(--lens-y, 50%)); transition: opacity var(--duration-fast); }
+.lens::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; background: radial-gradient(circle at var(--lens-x, 50%) var(--lens-y, 50%), transparent 108px, var(--color-primary) 109px 111px, transparent 112px); transition: opacity var(--duration-fast); }
+.lens.is-on .lens-glass, .lens.is-on::after { opacity: 1; }
+.lens-zoom { height: 100%; transform: scale(1.55); transform-origin: var(--lens-x, 50%) var(--lens-y, 50%); }
+.review-window { background: var(--color-surface); }
+.review-bar { display: flex; justify-content: space-between; gap: 12px; padding: 18px 26px; border-bottom: 1px solid var(--color-border); font-size: var(--type-md); color: var(--color-ink-muted); }
+.review-bar strong { font-family: var(--font-heading); font-size: var(--type-xl); color: var(--color-ink); }
+.review-body { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.review-list { padding: 14px; border-right: 1px solid var(--color-border); }
+.review-list li { display: flex; justify-content: space-between; gap: 12px; padding: 16px; border-radius: 14px; font-size: var(--type-md); }
+.review-list li.is-open { background: var(--color-primary-soft); }
+.review-list li > span { display: grid; justify-items: start; gap: 6px; }
+.review-list li > span:last-child { justify-items: end; }
+.review-list small { font-size: var(--type-xs); color: var(--color-ink-muted); }
+.review-message { padding: 26px; background: var(--color-chat-canvas); }
+.review-message small { font-size: var(--type-sm); color: var(--color-ink-secondary); }
+.review-message p { margin-top: 12px; padding: 16px 18px; border-radius: 4px 16px 16px; background: var(--color-chat-sent); font-size: var(--type-lg); line-height: 1.6; color: var(--color-ink); }
+.review-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; font-size: var(--type-md); font-weight: 600; }
+.review-actions span { display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface); }
+.review-actions .is-main { border-color: transparent; background: var(--color-primary-strong); color: var(--color-on-primary); }
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .lens { animation: standUp linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
+  }
+  /* Cards lean towards the mouse. The separate rotate property leaves the scroll-in movement alone. */
+  .flint-problem-grid, .flint-plan-grid { perspective: 1100px; }
+  .flint-problem-card, .flint-plan-card { rotate: var(--tilt-x, 0) var(--tilt-y, 0) 0.001 var(--tilt, 0deg); }
+}
+@keyframes standUp { from { transform: rotateX(26deg) scale(0.93); } to { transform: none; } }
+
+@media (max-width: 1023px) {
+  .story-panel { align-items: flex-end; padding-block: 88px 36px; }
+  .story-panel:not(.story-hero) .story-copy, .story-hero .story-copy { width: 100%; }
+  .story-title { margin-bottom: 14px; font-size: clamp(2.5rem, 11vw, 4.4rem); }
+  .story-heading { margin-bottom: 10px; }
+  .story-lead { font-size: var(--type-lg); }
+  .story-hero .story-lead { margin-bottom: 20px; }
+  /* Keeps the words readable where they pass over the picture. */
+  .story-panel > .container-editorial { position: relative; }
+  .story-panel > .container-editorial::before { content: ''; position: absolute; inset: -56px 0 -36px; z-index: 0; background: linear-gradient(to bottom, transparent, var(--color-obsidian-deep) 34%); }
+  .story-copy { position: relative; }
+  .story-still { top: 12%; right: 50%; width: 260px; height: 300px; translate: 50% 0; }
+  .review-body { grid-template-columns: minmax(0, 1fr); }
+  .review-list { border-right: 0; border-bottom: 1px solid var(--color-border); }
+}
+@media (hover: none) { .lens-hint { display: none; } }
+@media (max-width: 560px) {
+  /* Sign In is inside the menu on phones, so the bar has room for the name. */
+  .public-nav-pill .nav-signin-btn { display: none; }
+  .public-nav-cta { white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  /* Each sample payment becomes a small card, so nothing needs sideways scrolling. */
+  .sample-table .ledger-table, .sample-table tbody { display: block; min-width: 0; }
+  .sample-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sample-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 14px; border-bottom: 1px solid var(--color-border); }
+  .sample-table tr:last-child { border-bottom: 0; }
+  .sample-table .ledger-table td { padding: 0; border: 0; }
+  .sample-table .ledger-table td:nth-child(1), .sample-table .ledger-table td:nth-child(3) { order: -1; }
+  .sample-table .ledger-table td:nth-child(3), .sample-table .ledger-table td:nth-child(5) { justify-self: end; }
+  .sample-table .ledger-table td:nth-child(4) { display: none; }
+  .review-list { padding: 8px; }
+  .review-list li:not(.is-open) { display: none; }
+  .review-bar, .review-message { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No scroll story: the picture belongs to the first screen and the steps follow as plain text. */
+  .story-stage { position: absolute; inset: 0 0 auto; }
+  .story-panels { margin-top: 0; }
+  .story-panel:not(.story-hero) { min-height: 0; padding-block: 32px; }
+}

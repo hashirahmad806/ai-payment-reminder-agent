@@ -18,14 +18,14 @@ Design tokens are maintained across two synchronized sources:
 
 ```css
 :root {
-  --color-canvas: #f7f8fa;
+  --color-canvas: #f4f8f6;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f3f4f6;
-  --color-border: #e5e7eb;
+  --color-surface-subtle: #edf3f0;
+  --color-border: #dce6e1;
 
-  --color-ink: #0f172a;
-  --color-ink-secondary: #334155;
-  --color-ink-muted: #64748b;
+  --color-ink: #0d211b;
+  --color-ink-secondary: #30453d;
+  --color-ink-muted: #52665d;
 
   --color-primary: #059669;
   --color-primary-hover: #047857;
@@ -36,7 +36,7 @@ Design tokens are maintained across two synchronized sources:
   --color-warning: #d97706;
   --color-info: #0284c7;
 
-  --font-heading: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
   --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
@@ -51,7 +51,7 @@ Design tokens are maintained across two synchronized sources:
 @import './styles/tokens.css';
 
 @theme {
-  --font-heading: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
@@ -60,6 +60,7 @@ Design tokens are maintained across two synchronized sources:
 #### Token Transformation Rules for Figma / Stitch Sync
 - **Colors:** Always bind Figma/Stitch fills and strokes to CSS custom properties (`var(--color-primary)`, `var(--color-surface)`, `var(--color-border)`) — never hardcode raw purple gradients or pure `#000000` black.
 - **Numeric Financials:** All currency amounts (`PKR 401,500`), invoice IDs (`INV-2026-001`), phone numbers (`+92 3xx`), and counts MUST apply `font-mono tabular-nums`.
+- **Pine and Marigold:** Dark public sections use the `--color-obsidian*` tokens, which are deep pine green. Marigold (`--color-wait`) means only "waiting for a person"; never use it as decoration.
 - **Single Primary Accent Policy:** Keep `#059669` (Emerald) as the sole primary CTA color; reserve Crimson (`#DC2626`), Amber (`#D97706`), and Sky (`#0284C7`) strictly for semantic lifecycle status indicators (`overdue`/`failed`, `due_today`/`pending`, `sent`).
 
 ---
@@ -108,13 +109,14 @@ Defined in [frontend/package.json](frontend/package.json) and [frontend/vite.con
 - **Styling:** Tailwind CSS `^4.3.5` integrated via `@tailwindcss/vite` `^4.3.5` (no legacy `postcss.config.js` v3 plugin)
 - **Icons:** `@phosphor-icons/react` `^2.1.10`
 - **Build & Tooling:** Vite `^8.4.0` (`@vitejs/plugin-react` `^6.3.0`) + `oxlint` `^1.94.0` (`react`, `typescript`, `oxc` plugins with React Compiler checks enabled in [frontend/.oxlintrc.json](frontend/.oxlintrc.json))
+- **3D and scrolling:** `three` draws the home page story (`frontend/src/components/public/story/`), loaded as its own file only when the device can show it. It must stay decorative (`aria-hidden`, the text says the same), draw only while something moves, and fall back to the still cards for reduced motion or no WebGL. `lenis` smooths mouse-wheel scrolling on public pages only, never in the workspace.
 - **Dev Proxy:** `/api` rewrites cleanly to `https://ai-payment-reminder-agent.onrender.com` in `vite.config.ts` so local UI development works seamlessly against Render without browser CORS friction.
 
 ---
 
 ### 1.4 Asset Management
 
-- **Typography Assets:** Loaded cleanly via preconnected Google Fonts stylesheets in [frontend/index.html](frontend/index.html) (`Plus Jakarta Sans` 600/700/800, `IBM Plex Sans` 400/500/600/700, `JetBrains Mono` 400/500/600/700).
+- **Typography Assets:** Loaded cleanly via preconnected Google Fonts stylesheets in [frontend/index.html](frontend/index.html) (`Bricolage Grotesque` 600-800, `IBM Plex Sans` 400/500/600/700, `JetBrains Mono` 400/500/600/700).
 - **Static Media & Optimization:** This console avoids heavy raster hero images or decorative bloat to keep cold-load bundles tiny (`vite build` chunks JS/CSS cleanly). Brand marks and status visuals use crisp vector SVG paths via `@phosphor-icons/react` rather than PNG assets or CDN-hosted icon sprites.
 - **Figma Asset Imports:** When syncing new illustrations or brand assets from Figma (`download_assets`), place raster assets in `frontend/public/assets/` and vector icons directly as React components in `frontend/src/components/`.
 

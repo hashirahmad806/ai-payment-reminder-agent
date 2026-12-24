@@ -1,28 +1,28 @@
 :root {
   /* Emerald Ledger Design System Tokens (aligned with Stitch + UI/UX Pro Max) */
-  --color-canvas: #f7f8fa;
+  --color-canvas: #f4f8f6;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f3f4f6;
-  --color-surface-hover: #eef2f6;
-  --color-border: #e5e7eb;
-  --color-border-strong: #d1d5db;
+  --color-surface-subtle: #edf3f0;
+  --color-surface-hover: #e6eeea;
+  --color-border: #dce6e1;
+  --color-border-strong: #c3d1ca;
 
   /* Ink Hierarchy */
-  --color-ink: #0f172a;
-  --color-ink-secondary: #334155;
-  --color-ink-muted: #546178;
-  --color-ink-subtle: #94a3b8;
+  --color-ink: #0d211b;
+  --color-ink-secondary: #30453d;
+  --color-ink-muted: #52665d;
+  --color-ink-subtle: #8fa39a;
 
-  /* Obsidian panels and the text on them */
-  --color-obsidian: #0f172a;
-  --color-obsidian-panel: #1e293b;
-  --color-obsidian-card: #334155;
-  --color-obsidian-deep: #020617;
+  /* Pine panels and the text on them */
+  --color-obsidian: #08261f;
+  --color-obsidian-panel: #0e352c;
+  --color-obsidian-card: #1a493d;
+  --color-obsidian-deep: #041813;
   --color-obsidian-border: rgba(255, 255, 255, 0.12);
-  --color-on-dark: #f8fafc;
-  --color-on-dark-secondary: #cbd5e1;
-  --color-on-dark-muted: #c3cddb;
-  --color-on-dark-subtle: #b3bfcf;
+  --color-on-dark: #f3faf6;
+  --color-on-dark-secondary: #cfded7;
+  --color-on-dark-muted: #bfd1c9;
+  --color-on-dark-subtle: #aec3b9;
 
   /* Primary Accent — Emerald Trust / WhatsApp Action */
   --color-primary: #059669;
@@ -37,6 +37,9 @@
   --color-primary-soft: #ecfdf5;
   --color-primary-ink: #065f46;
   --color-on-primary: #ffffff;
+
+  /* Marigold means one thing: this waits for a person. Used on pine. */
+  --color-wait: #ffb83d;
 
   /* Semantic Status Colors */
   --color-danger: #dc2626;
@@ -55,10 +58,9 @@
   --color-info-ink: #075985;
 
   /* Typography */
-  --font-heading: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
   --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  --font-editorial: 'Kalam', 'Plus Jakarta Sans', cursive;
 
   /* Type scale. Nothing on screen is smaller than 12px. */
   --type-xs: 12px;
@@ -79,11 +81,11 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --shadow-card: 0 1px 2px rgba(8, 38, 31, 0.04), 0 1px 3px rgba(8, 38, 31, 0.03);
   --radius-bezel: 28px;
   --radius-bezel-inner: 22px;
-  --shadow-diffuse: 0 24px 48px -18px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
-  --shadow-modal: 0 28px 60px -16px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.07);
+  --shadow-diffuse: 0 24px 48px -18px rgba(8, 38, 31, 0.12), 0 0 0 1px rgba(8, 38, 31, 0.04);
+  --shadow-modal: 0 28px 60px -16px rgba(8, 38, 31, 0.24), 0 0 0 1px rgba(8, 38, 31, 0.07);
 
   /* Motion Timing (Emil Kowalski precision curves) */
   --ease-out-snappy: cubic-bezier(0.22, 1, 0.36, 1);
