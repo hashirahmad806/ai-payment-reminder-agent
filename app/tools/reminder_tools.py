@@ -1,5 +1,5 @@
 ﻿from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -155,6 +155,7 @@ def set_reminder_approval_status(
             )
 
         reminder.status = normalized
+        reminder.approved_at = datetime.now() if normalized == "approved" else None
         if normalized == "approved":
             reminder.sent_at = None
             reminder.whatsapp_message_id = None

@@ -17,7 +17,7 @@ from app.config.settings import (
     get_whatsapp_provider,
     get_whatsapp_settings,
 )
-from app.database.models import BorrowerSurvey, Customer, Payment, SurveyOptOut, SurveyReply
+from app.database.models import BorrowerSurvey, Customer, Payment, Reminder, SurveyOptOut, SurveyReply
 from app.integrations.whatsapp import get_active_whatsapp_client
 from app.services.connections import companies_with_own_whatsapp
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
@@ -478,7 +478,8 @@ def record_reply(
             _same_number(db, BorrowerSurvey.company_id, company_id),
         )
         stopping = is_stop(text)
-        if stopping and surveys.first() is not None and db.get(SurveyOptOut, message.phone) is None:
+        known = stopping and (surveys.first() is not None or _was_reminded(db, message.phone, company_id))
+        if known and db.get(SurveyOptOut, message.phone) is None:
             db.add(SurveyOptOut(phone=message.phone))
 
         waiting = surveys.filter(BorrowerSurvey.status.in_(AWAITING_REPLY))
@@ -517,6 +518,23 @@ def record_reply(
             db.rollback()  # The provider delivered this message twice.
             return None
         return survey.survey_id if survey is not None and ask_date else None
+
+
+def _was_reminded(db: Session, phone: str, company_id: str | None) -> bool:
+    """Whether this number has had a reminder from the same WhatsApp account."""
+    rows = (
+        db.query(Customer.phone)
+        .join(Reminder, Reminder.customer_id == Customer.customer_id)
+        .filter(Reminder.status == "sent", _same_number(db, Reminder.company_id, company_id))
+        .distinct()
+    )
+    for (stored,) in rows:
+        try:
+            if normalize_whatsapp_phone(stored) == phone:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _same_number(db: Session, column: Any, company_id: str | None) -> Any:

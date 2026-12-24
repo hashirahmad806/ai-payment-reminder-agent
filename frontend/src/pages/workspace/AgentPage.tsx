@@ -224,7 +224,7 @@ function AgentView({ workspace }: { workspace: WorkspaceSummary }) {
           <span className="ws-answer-mark" aria-hidden="true"><Sparkle size={18} weight="fill" /></span>
           <div>
             <h2>Ask your loan book</h2>
-            <p><span className="ws-chat-dot" aria-hidden="true" /> Reads {workspace.name} only, and cannot send or change anything</p>
+            <p><span className="ws-chat-dot" aria-hidden="true" /> Reads {workspace.name} only. It can draft a reminder, but never sends one</p>
           </div>
           <button type="button" className="ws-chat-toggle" aria-expanded={showHistory} onClick={() => setShowHistory((value) => !value)}>
             <ChatsCircle size={18} weight="bold" aria-hidden="true" /> Chats

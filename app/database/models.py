@@ -252,6 +252,8 @@ class Reminder(Base):
     )
 
     reminder_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    # Keeps the wording a person approved from changing before or after it is sent.
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
 

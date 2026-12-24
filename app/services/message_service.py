@@ -10,9 +10,17 @@ def format_money(amount: float, currency: str | None) -> str:
     return f"{(currency or 'PKR').upper()} {amount:,.2f}".removesuffix(".00")
 
 
+# Later than this, an overdue reminder is worded more firmly.
+FIRM_AFTER_DAYS = 7
+
+
+def _as_date(value: date | str) -> date:
+    return value if isinstance(value, date) else date.fromisoformat(value)
+
+
 def format_day(value: date | str) -> str:
     """'21 December 2026', from a date or its ISO text."""
-    day = value if isinstance(value, date) else date.fromisoformat(value)
+    day = _as_date(value)
     return f"{day.day} {day:%B %Y}"
 
 
@@ -25,6 +33,12 @@ def generate_reminder_message(reminder: Mapping[str, Any]) -> str:
     due = format_day(reminder["due_date"])
 
     if reminder["reminder_type"] == "overdue":
+        days_late = ((reminder.get("as_of") or date.today()) - _as_date(reminder["due_date"])).days
+        if days_late > FIRM_AFTER_DAYS:
+            return (
+                f"{loan} was due on {due} and is still unpaid. "
+                "Please pay within the next few days, or contact us if there is a problem. Thank you."
+            )
         return f"{loan} was due on {due}. Please arrange the payment at your earliest convenience. Thank you."
     if reminder["reminder_type"] == "due_today":
         return f"{loan} is due today ({due}). Please arrange the payment. Thank you."
@@ -33,6 +47,8 @@ def generate_reminder_message(reminder: Mapping[str, Any]) -> str:
 
 def message_for(reminder: Reminder, payment: Payment, customer: Customer, lender: str | None) -> str:
     """The message for one stored reminder. Previews and real sends must both use this."""
+    # An approved or sent reminder keeps the wording of the day it was approved.
+    fixed = (reminder.approved_at or reminder.sent_at) if reminder.status in ("approved", "sent") else None
     return generate_reminder_message(
         {
             "customer_name": customer.full_name,
@@ -42,6 +58,7 @@ def message_for(reminder: Reminder, payment: Payment, customer: Customer, lender
             "due_date": payment.due_date,
             "reminder_type": reminder.reminder_type,
             "lender": lender,
+            "as_of": fixed.date() if fixed else None,
         }
     )
 
