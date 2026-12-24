@@ -17,6 +17,7 @@ const PlatformPage = lazy(() => import('./pages/public/PlatformPage').then((modu
 const SolutionsPage = lazy(() => import('./pages/public/SolutionsPage').then((module) => ({ default: module.SolutionsPage })))
 const AgentPage = lazy(() => import('./pages/workspace/AgentPage').then((module) => ({ default: module.AgentPage })))
 const BorrowersPage = lazy(() => import('./pages/workspace/BorrowersPage').then((module) => ({ default: module.BorrowersPage })))
+const ImportPage = lazy(() => import('./pages/workspace/ImportPage').then((module) => ({ default: module.ImportPage })))
 const DueQueuePage = lazy(() => import('./pages/workspace/DueQueuePage').then((module) => ({ default: module.DueQueuePage })))
 const OverviewPage = lazy(() => import('./pages/workspace/OverviewPage').then((module) => ({ default: module.OverviewPage })))
 const RemindersPage = lazy(() => import('./pages/workspace/RemindersPage').then((module) => ({ default: module.RemindersPage })))
@@ -210,6 +211,7 @@ export default function App() {
           <Route index element={<Navigate to="overview" replace />} />
           <Route path="overview" element={<OverviewPage />} />
           <Route path="borrowers" element={<BorrowersPage />} />
+          <Route path="borrowers/import" element={<ImportPage />} />
           <Route path="due-queue" element={<DueQueuePage />} />
           <Route path="reminders" element={<RemindersPage />} />
           <Route path="surveys" element={<SurveysPage />} />

@@ -1,10 +1,11 @@
-import { ArrowCounterClockwise, MagnifyingGlass, Plus, UsersThree } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, MagnifyingGlass, Plus, UploadSimple, UsersThree } from '@phosphor-icons/react'
 import { useCallback, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Modal } from '../../components/ui/Modal'
+import { AddBorrowerDialog } from '../../components/workspace/AddBorrowerDialog'
 import {
   PageHeader,
   WorkspaceEmptyState,
@@ -93,6 +94,11 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
       Add borrower
     </Button>
   ) : null
+  const importLink = canWrite ? (
+    <Link to="/app/borrowers/import" className="btn-secondary-link">
+      <UploadSimple size={16} weight="bold" aria-hidden="true" /> Import from Excel or photo
+    </Link>
+  ) : null
 
   const payAction = (payment: WorkspacePayment) => {
     const paid = payment.status === 'paid'
@@ -115,7 +121,7 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
 
   return (
     <>
-      <PageHeader eyebrow="Borrowers and loans" title="Your loan book" description="Everyone you lend to, with their open payments." actions={addButton} />
+      <PageHeader eyebrow="Borrowers and loans" title="Your loan book" description="Everyone you lend to, with their open payments." actions={<>{importLink}{addButton}</>} />
 
       <p role="status" className="sr-only">{announcement}</p>
       {actionError ? <p role="alert" className="ws-inline-error mb-4">{actionError}</p> : null}
@@ -189,9 +195,9 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
                 description={
                   data?.customers.length
                     ? 'Try a different name or phone number.'
-                    : 'Add your first borrower, then record what they owe.'
+                    : 'Import your list from Excel or a photo, or add borrowers one at a time.'
                 }
-                action={data?.customers.length ? undefined : addButton}
+                action={data?.customers.length ? undefined : <div className="ws-intro-actions">{importLink}{addButton}</div>}
               />
             ) : (
               <ul>
@@ -246,11 +252,11 @@ function BorrowersView({ workspace }: { workspace: WorkspaceSummary }) {
       )}
 
       {dialog?.kind === 'borrower' ? (
-        <BorrowerDialog
-          workspaceId={workspace.id}
+        <AddBorrowerDialog
+          workspace={workspace}
           onClose={() => setDialog(null)}
           onSaved={() => {
-            switchView('people')
+            switchView('loans')
             saved()
           }}
         />
@@ -277,38 +283,6 @@ function useSave(onSaved: () => void, fallback: string) {
     }
   }
   return { busy, error, save }
-}
-
-function BorrowerDialog({ workspaceId, onClose, onSaved }: { workspaceId: string; onClose: () => void; onSaved: () => void }) {
-  const { config } = useAuth()
-  const { busy, error, save } = useSave(onSaved, 'The borrower could not be added.')
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const email = String(form.get('email') ?? '').trim()
-    void save(() =>
-      workspaceApi.createCustomer(config, workspaceId, {
-        full_name: String(form.get('full_name') ?? '').trim(),
-        phone: String(form.get('phone') ?? '').trim(),
-        ...(email ? { email } : {}),
-      }),
-    )
-  }
-
-  return (
-    <Modal open title="Add borrower" onClose={onClose}>
-      <form className="grid gap-4" onSubmit={submit}>
-        {error ? <p role="alert" className="ws-inline-error">{error}</p> : null}
-        <Field label="Full name"><input name="full_name" required pattern=".*\S.*" autoComplete="off" autoFocus className="form-control" /></Field>
-        <Field label="WhatsApp number" hint="Include the country code, for example +92 300 1234567.">
-          <input name="phone" type="tel" required pattern="[+0-9 \-]{8,20}" autoComplete="off" className="form-control font-mono" />
-        </Field>
-        <Field label="Email (optional)"><input name="email" type="email" autoComplete="off" className="form-control" /></Field>
-        <Button type="submit" size="lg" loading={busy}>Add borrower</Button>
-      </form>
-    </Modal>
-  )
 }
 
 function PaymentDialog({ workspace, customer, onClose, onSaved }: { workspace: WorkspaceSummary; customer: WorkspaceCustomer; onClose: () => void; onSaved: () => void }) {
@@ -349,12 +323,11 @@ function PaymentDialog({ workspace, customer, onClose, onSaved }: { workspace: W
   )
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="grid gap-1.5 text-sm font-semibold">
       {label}
       {children}
-      {hint ? <span className="text-xs font-normal text-[var(--color-ink-muted)]">{hint}</span> : null}
     </label>
   )
 }

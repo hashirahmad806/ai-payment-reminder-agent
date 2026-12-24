@@ -7,7 +7,7 @@ import { BorrowersPage } from './BorrowersPage'
 const mocks = vi.hoisted(() => ({
   listCustomers: vi.fn(),
   listPayments: vi.fn(),
-  createCustomer: vi.fn(),
+  saveImport: vi.fn(),
   updatePayment: vi.fn(),
   auth: {
     config: { baseUrl: '', apiKey: '', token: 't' },
@@ -21,7 +21,9 @@ vi.mock('../../state/AuthContext', () => ({ useAuth: () => mocks.auth }))
 it('saves the borrower details that were typed', async () => {
   mocks.listCustomers.mockResolvedValue({ query: '', count: 0, customers: [] })
   mocks.listPayments.mockResolvedValue({ payments: [] })
-  mocks.createCustomer.mockResolvedValue({ customer: {} })
+  mocks.saveImport
+    .mockResolvedValueOnce({ saved: false, rows: [{ problems: { phone: 'That number is too short.' } }] })
+    .mockResolvedValue({ saved: true, rows: [] })
   const user = userEvent.setup()
   render(<MemoryRouter><BorrowersPage /></MemoryRouter>)
 
@@ -32,11 +34,17 @@ it('saves the borrower details that were typed', async () => {
   await user.type(dialog.getByLabelText(/WhatsApp number/), '+923005550102')
   await user.click(dialog.getByRole('button', { name: 'Add borrower' }))
 
-  await waitFor(() =>
-    expect(mocks.createCustomer).toHaveBeenCalledWith(expect.anything(), 'cmp_1', {
-      full_name: 'Bilal Ahmed',
-      phone: '+923005550102',
-    }),
+  expect(await dialog.findByText('That number is too short.')).toBeInTheDocument()
+  expect(dialog.getByLabelText(/WhatsApp number/)).toHaveAttribute('aria-invalid', 'true')
+
+  await user.type(dialog.getByLabelText(/Amount/), '500')
+  await user.click(dialog.getByRole('button', { name: 'Add borrower' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(mocks.saveImport).toHaveBeenLastCalledWith(
+    expect.anything(),
+    'cmp_1',
+    [expect.objectContaining({ full_name: 'Bilal Ahmed', phone: '+923005550102', amount: '500' })],
+    'form',
   )
 })
 

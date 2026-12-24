@@ -140,6 +140,36 @@ export interface WorkspacePayment {
   company_id?: string
 }
 
+/** One line of a borrower list, as text, before and after the server checks it. */
+export interface ImportValues {
+  full_name: string
+  phone: string
+  email: string
+  amount: string
+  due_date: string
+  invoice_number: string
+  status: string
+}
+
+export interface ImportedRow extends ImportValues {
+  has_loan: boolean
+  known_borrower: boolean
+  problems: Partial<Record<keyof ImportValues, string>>
+}
+
+export interface ImportReadResult {
+  source: 'file' | 'photo'
+  notes: string[]
+  rows: ImportedRow[]
+}
+
+export interface ImportSaveResult {
+  saved: boolean
+  rows: ImportedRow[]
+  borrowers_added: number
+  loans_added: number
+}
+
 export interface WorkspaceDuePayment {
   payment_id: string
   customer_id: string

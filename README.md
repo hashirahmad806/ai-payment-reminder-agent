@@ -198,6 +198,8 @@ Preview approved reminders safely (`dry-run` by default), send live, or run the 
    ```
 3. Add your secrets under **Environment** (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION=v22.0`, `GROQ_API_KEY`, `MODEL_PROVIDER=groq`, `MODEL=openai/gpt-oss-120b`, and optionally `APP_API_KEY` to protect routes with `X-API-Key`).
 
+**Adding borrowers in bulk:** the workspace reads Excel and CSV files (template in `frontend/public/paypulse-borrowers-template.xlsx`) and photos of a register, and saves nothing until a person has checked the rows. Photos are sent to the AI provider and not stored. `VISION_MODEL` picks the photo model; `VISION_MAX_TOKENS` (default 1000, about 20 lines a photo) can be raised on a paid plan.
+
 ---
 
 ## Tech Stack

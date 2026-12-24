@@ -4,6 +4,10 @@ import type {
   ActivationDetails,
   ActivationLink,
   AuditEvent,
+  ImportedRow,
+  ImportReadResult,
+  ImportSaveResult,
+  ImportValues,
   DispatchTotals,
   SurveyReadiness,
   WorkspaceSurvey,
@@ -317,6 +321,34 @@ export const workspaceApi = {
       count: typeof response.count === 'number' ? response.count : customers.length,
       customers,
     }
+  },
+
+  /** The file or photo goes as the raw request body. */
+  readImport(config: WorkspaceApiConfig, companyId: string, file: Blob): Promise<ImportReadResult> {
+    return workspaceRequest(config, `/workspaces/${companyId}/import/read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    })
+  },
+
+  checkImport(config: WorkspaceApiConfig, companyId: string, rows: ImportValues[]): Promise<{ rows: ImportedRow[] }> {
+    return workspaceRequest(config, `/workspaces/${companyId}/import/check`, {
+      method: 'POST',
+      body: JSON.stringify({ rows }),
+    })
+  },
+
+  saveImport(
+    config: WorkspaceApiConfig,
+    companyId: string,
+    rows: ImportValues[],
+    source: 'file' | 'photo' | 'form',
+  ): Promise<ImportSaveResult> {
+    return workspaceRequest(config, `/workspaces/${companyId}/import/save`, {
+      method: 'POST',
+      body: JSON.stringify({ rows, source, reviewer_confirmed: true }),
+    })
   },
 
   createCustomer(

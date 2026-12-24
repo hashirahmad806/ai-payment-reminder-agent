@@ -11,6 +11,7 @@ const TITLES: Record<string, string> = {
   '/admin': 'Clients',
   '/app/overview': 'Overview',
   '/app/borrowers': 'Borrowers & loans',
+  '/app/borrowers/import': 'Import borrowers',
   '/app/due-queue': 'Due & return queue',
   '/app/reminders': 'Reminders',
   '/app/surveys': 'Surveys',

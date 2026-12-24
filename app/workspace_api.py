@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.agent.agent import build_payment_reminder_agent
@@ -28,6 +29,7 @@ from app.identity.schemas import (
     ActivationLinkCreateRequest,
     CustomerCreateRequest,
     GoogleAuthRequest,
+    ImportRowsRequest,
     InvitationCreateRequest,
     LoginRequest,
     PaymentCreateRequest,
@@ -51,6 +53,9 @@ from app.identity.service import (
     user_to_dict,
     write_audit,
 )
+from app.importing.files import MAX_FILE_BYTES, ImportProblem, read_spreadsheet
+from app.importing.photo import PhotoLimit, PhotoUnavailable, photo_type, read_photo
+from app.importing.service import check_rows, save_rows
 from app.schemas.reminder import ReminderDispatchSummary
 from app.services.reminder_service import send_approved_reminders, sync_green_api_delivery_statuses
 from app.services.survey_service import (
@@ -164,6 +169,8 @@ def build_workspace_router(
         if not is_platform_owner(user):
             raise HTTPException(status_code=403, detail="Only the website owner can do this.")
         return user
+
+    photo_limit = PhotoLimit()
 
     def require_own_whatsapp(db: Session, company_id: str) -> None:
         if not uses_platform_whatsapp(db, company_id):
@@ -353,6 +360,60 @@ def build_workspace_router(
         require_write(ctx)
         customer = create_customer(db, ctx.company.id, ctx.user, payload.model_dump())
         return {"customer": customer}
+
+    @router.post("/workspaces/{company_id}/import/read", tags=["Workspace Data"])
+    async def workspace_import_read(
+        request: Request,
+        ctx: WorkspaceContext = Depends(get_workspace_context),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        """Read an Excel file, CSV file or photo sent as the request body. Saves nothing."""
+        require_write(ctx)
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_FILE_BYTES:
+                raise HTTPException(status_code=413, detail="This file is larger than 5 MB. Use a smaller one.")
+        content = bytes(data)
+        is_photo = photo_type(content) is not None
+        if is_photo and not photo_limit.take(ctx.company.id):
+            raise HTTPException(status_code=429, detail="You have read many photos in the last hour. Try again later, or use an Excel file.")
+
+        def read() -> dict[str, Any]:
+            found = read_photo(content) if is_photo else read_spreadsheet(content)
+            return {
+                "source": "photo" if is_photo else "file",
+                "notes": found["notes"],
+                "rows": check_rows(db, ctx.company, found["rows"]),
+            }
+
+        try:
+            return await run_in_threadpool(read)
+        except ImportProblem as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except PhotoUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @router.post("/workspaces/{company_id}/import/check", tags=["Workspace Data"])
+    def workspace_import_check(
+        payload: ImportRowsRequest,
+        ctx: WorkspaceContext = Depends(get_workspace_context),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        require_write(ctx)
+        return {"rows": check_rows(db, ctx.company, [row.model_dump() for row in payload.rows])}
+
+    @router.post("/workspaces/{company_id}/import/save", tags=["Workspace Data"])
+    def workspace_import_save(
+        payload: ImportRowsRequest,
+        ctx: WorkspaceContext = Depends(get_workspace_context),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        """Add every row, or none if one still has a problem. Sends no messages."""
+        require_write(ctx)
+        if not payload.reviewer_confirmed:
+            raise HTTPException(status_code=400, detail="Review the list before you add it.")
+        return save_rows(db, ctx.company, ctx.user, [row.model_dump() for row in payload.rows], payload.source)
 
     @router.get("/workspaces/{company_id}/payments", tags=["Workspace Data"])
     def workspace_payments(

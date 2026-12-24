@@ -162,7 +162,6 @@ export function WorkspaceLayout() {
               <List size={20} weight="bold" />
             </button>
             <div className="dash-topbar-copy">
-              <span className="dash-topbar-label">COMPANY WORKSPACE</span>
               <h1>{activeWorkspace?.name || 'No workspace selected'}</h1>
               {activeWorkspace ? (
                 <div className="dash-topbar-sub">

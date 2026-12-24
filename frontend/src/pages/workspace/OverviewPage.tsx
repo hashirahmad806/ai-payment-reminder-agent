@@ -1,11 +1,13 @@
-import { ArrowRight } from '@phosphor-icons/react'
+import { ArrowRight, CheckCircle, UploadSimple } from '@phosphor-icons/react'
 import { useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { StatusBadge } from '../../components/ui/Badge'
 import { Card } from '../../components/ui/Card'
+import { ComingDueChart, LatenessChart } from '../../components/workspace/OverviewCharts'
 import { SettlingNumber } from '../../components/workspace/SettlingNumber'
 import { PageHeader, WorkspaceErrorState, WorkspaceSkeletonRows } from '../../components/workspace/WorkspaceStates'
-import { formatWorkspaceDate, formatWorkspaceMoney, titleCase } from '../../lib/formatWorkspace'
+import { formatWorkspaceDate, formatWorkspaceMoney } from '../../lib/formatWorkspace'
+import { loanStats, localToday } from '../../lib/loanStats'
 import { useAsyncData } from '../../lib/useAsyncData'
 import { workspaceApi } from '../../lib/workspaceApi'
 import { useAuth } from '../../state/AuthContext'
@@ -26,19 +28,25 @@ function OverviewView({ workspace }: { workspace: WorkspaceSummary }) {
       workspaceApi.listReminders(config, workspace.id, { status: 'pending', limit: 3, includeMessage: false }),
       workspaceApi.getDue(config, workspace.id, 'all', 7),
     ])
-    return { summary, payments: ledger.payments, drafts: drafts.reminders, due: due.eligible_payments }
-  }, [config, workspace.id])
+    const stats = loanStats(ledger.payments, workspace.currency, localToday())
+    return { summary, stats, payments: ledger.payments, drafts: drafts.reminders, due: due.eligible_payments }
+  }, [config, workspace.id, workspace.currency])
   const { data, error, reload } = useAsyncData(load, 'Unable to load workspace records.')
 
   const header = (
     <PageHeader
-      eyebrow="Portfolio overview"
-      title="Recovery at a glance"
-      description={`Expected returns, overdue exposure and the next actions for ${workspace.name}.`}
+      eyebrow="Overview"
+      title="Today at a glance"
+      description={`What ${workspace.name} is owed, and what to do next.`}
       actions={
-        <Link to="/app/due-queue" className="btn-secondary-link">
-          Open return queue <ArrowRight size={15} weight="bold" aria-hidden="true" />
-        </Link>
+        <>
+          <Link to="/app/borrowers/import" className="btn-secondary-link">
+            <UploadSimple size={15} weight="bold" aria-hidden="true" /> Import borrowers
+          </Link>
+          <Link to="/app/due-queue" className="btn-secondary-link">
+            Open return queue <ArrowRight size={15} weight="bold" aria-hidden="true" />
+          </Link>
+        </>
       }
     />
   )
@@ -58,29 +66,20 @@ function OverviewView({ workspace }: { workspace: WorkspaceSummary }) {
     )
   }
 
-  const { summary, payments, drafts, due } = data
+  const { summary, stats, payments, drafts, due } = data
   const money = (value: number) => formatWorkspaceMoney(value, workspace.currency)
   const overdue = due.filter((item) => item.reminder_type === 'overdue').length
   const today = due.filter((item) => item.reminder_type === 'due_today').length
   const tasks = [
-    { count: overdue, one: 'overdue payment to follow up', label: 'overdue payments to follow up', to: '/app/due-queue?window=overdue', urgent: true },
+    { count: overdue, one: 'overdue payment to follow up', label: 'overdue payments to follow up', to: '/app/due-queue?window=overdue', tone: 'is-late' },
     { count: today, one: 'payment due today', label: 'payments due today', to: '/app/due-queue?window=due_today' },
-    { count: summary.pending_approval_count, one: 'draft waiting for your review', label: 'drafts waiting for your review', to: '/app/reminders' },
+    { count: summary.pending_approval_count, one: 'draft waiting for your review', label: 'drafts waiting for your review', to: '/app/reminders', tone: 'is-waiting' },
     { count: summary.approved_ready_count, one: 'approved and ready to send', label: 'approved and ready to send', to: '/app/reminders' },
     { count: summary.survey_attention_count ?? 0, one: 'survey reply needs attention', label: 'survey replies need attention', to: '/app/surveys' },
   ].filter((task) => task.count > 0)
+  const lent = stats.collected + stats.open.total
+  const share = lent > 0 ? Math.round((stats.collected / lent) * 100) : 0
 
-  const figures = [
-    { label: 'Total principal lent', value: summary.total_principal, note: `Across ${summary.borrowers_count} ${summary.borrowers_count === 1 ? 'borrower' : 'borrowers'}` },
-    { label: 'Total expected return', value: summary.total_expected_return, note: `${summary.loans_count} payment ${summary.loans_count === 1 ? 'record' : 'records'}` },
-    { label: 'Recovered to date', value: summary.total_recovered, note: 'Marked paid in your ledger', tone: 'is-good' },
-    {
-      label: 'Overdue return exposure',
-      value: summary.overdue_exposure,
-      note: overdue > 0 ? `${overdue} ${overdue === 1 ? 'payment needs' : 'payments need'} follow-up` : 'Nothing overdue',
-      tone: summary.overdue_exposure > 0 ? 'is-danger' : '',
-    },
-  ]
   const schedule = payments
     .filter((payment) => payment.status !== 'paid')
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
@@ -91,37 +90,72 @@ function OverviewView({ workspace }: { workspace: WorkspaceSummary }) {
       {header}
       {error ? <p role="alert" className="ws-inline-error mb-4">{error}</p> : null}
 
-      {tasks.length > 0 ? (
-        <section className="ws-today" aria-label="Today's work">
-          {tasks.map((task, index) => (
-            <Link
-              key={task.label}
-              to={task.to}
-              className={`ws-today-item ${task.urgent ? 'is-urgent' : ''}`}
-              style={{ animationDelay: `${index * 50}ms` }}
-            >
-              <span className="ws-today-count">{task.count}</span>
-              <span>{task.count === 1 ? task.one : task.label}</span>
+      {payments.length === 0 ? (
+        <section className="ws-hero is-empty">
+          <div>
+            <h2>Your loan book is empty</h2>
+            <p>Bring in your list from Excel or a photo. Nothing is sent to anyone until your team approves it.</p>
+            <Link to="/app/borrowers/import" className="ws-hero-button">
+              <UploadSimple size={16} weight="bold" aria-hidden="true" /> Add your borrowers
             </Link>
-          ))}
+          </div>
         </section>
       ) : (
-        <p className="ws-inline-success mb-6">
-          {payments.length === 0
-            ? 'Your workspace is empty. Add a borrower and a payment to begin.'
-            : 'You are up to date. Nothing needs a decision right now.'}
-        </p>
+        <section className="ws-hero" aria-label="Summary">
+          <div className="ws-hero-money">
+            <span>Still to collect</span>
+            <p className="ws-hero-total"><SettlingNumber value={stats.open.total} format={money} /></p>
+            <p>
+              {stats.open.count} unpaid {stats.open.count === 1 ? 'loan' : 'loans'}, {summary.borrowers_count}{' '}
+              {summary.borrowers_count === 1 ? 'borrower' : 'borrowers'} in your book
+            </p>
+            <div className="ws-meter" role="img" aria-label={`${share}% of all loan money has been collected`}>
+              <b style={{ transform: `scaleX(${share / 100})` }} />
+            </div>
+            <p><strong className="font-mono">{money(stats.collected)}</strong> collected so far, {share}% of everything lent</p>
+            <dl>
+              <div className={stats.late.total > 0 ? 'is-late' : undefined}>
+                <dt>Late now</dt>
+                <dd className="font-mono">{money(stats.late.total)}</dd>
+              </div>
+              <div>
+                <dt>Due in 7 days</dt>
+                <dd className="font-mono">{money(stats.thisWeek.total)}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="ws-hero-tasks">
+            <h2>To do</h2>
+            {tasks.length > 0 ? (
+              <ul>
+                {tasks.map((task) => (
+                  <li key={task.label}>
+                    <Link to={task.to} className={task.tone}>
+                      <span className="font-mono">{task.count}</span>
+                      <span>{task.count === 1 ? task.one : task.label}</span>
+                      <ArrowRight size={15} weight="bold" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p><CheckCircle size={18} weight="fill" aria-hidden="true" /> You are up to date. Nothing needs a decision right now.</p>
+            )}
+          </div>
+        </section>
       )}
 
-      <section className="kpi-grid-4" aria-label="Key figures">
-        {figures.map(({ label, value, note, tone }) => (
-          <div key={label} className={`kpi-block ${tone ?? ''}`}>
-            <span className="ws-kpi-label">{label}</span>
-            <p className="ws-kpi-value"><SettlingNumber value={value} format={money} /></p>
-            <p className="ws-kpi-note">{note}</p>
-          </div>
-        ))}
-      </section>
+      {payments.length > 0 ? (
+        <div className="ws-charts">
+          <LatenessChart ages={stats.ages} currency={workspace.currency} />
+          <ComingDueChart weeks={stats.weeks} currency={workspace.currency} />
+        </div>
+      ) : null}
+      {stats.otherCurrency > 0 ? (
+        <p className="ws-section-sub mb-4">
+          {stats.otherCurrency} {stats.otherCurrency === 1 ? 'loan is' : 'loans are'} in another currency and not counted above.
+        </p>
+      ) : null}
 
       <div className="dash-two-col">
         <section className="dash-panel">
@@ -180,15 +214,6 @@ function OverviewView({ workspace }: { workspace: WorkspaceSummary }) {
             ) : (
               <p className="ws-empty-inline">No reminders to approve. Create drafts from the Due &amp; Return Queue.</p>
             )}
-          </section>
-          <section className="dash-panel ws-infrastructure">
-            <span className="eyebrow-pill eyebrow-pill-dark">Connected Infrastructure</span>
-            <dl>
-              <div><dt>WhatsApp</dt><dd>{workspace.whatsapp_provider ? titleCase(workspace.whatsapp_provider) : 'Not chosen'}</dd></div>
-              <div><dt>AI engine</dt><dd>{workspace.ai_provider ? titleCase(workspace.ai_provider) : 'Not chosen'}</dd></div>
-              <div><dt>Human approval</dt><dd>Always on</dd></div>
-            </dl>
-            <Link to="/app/settings">Check connections <ArrowRight size={14} weight="bold" aria-hidden="true" /></Link>
           </section>
         </div>
       </div>
