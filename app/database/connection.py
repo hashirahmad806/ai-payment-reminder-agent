@@ -219,11 +219,25 @@ def ensure_invoice_numbers_per_company(target_engine: Engine = engine) -> None:
                 index.create(conn, checkfirst=True)
 
 
+def ensure_company_billing_columns(target_engine: Engine = engine) -> None:
+    """Add the subscription columns to companies tables made before they existed."""
+    inspector = inspect(target_engine)
+    if "companies" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("companies")}
+    wanted = {"monthly_fee": "DOUBLE PRECISION", "paid_until": "DATE", "paused_at": "TIMESTAMP"}
+    with target_engine.begin() as conn:
+        for name, kind in wanted.items():
+            if name not in existing:
+                conn.execute(text(f"ALTER TABLE companies ADD COLUMN {name} {kind}"))
+
+
 def ensure_database_schema(target_engine: Engine = engine) -> None:
     """Run additive migrations needed by legacy and workspace features."""
     ensure_reminder_delivery_columns(target_engine)
     ensure_company_scope_columns(target_engine)
     ensure_invoice_numbers_per_company(target_engine)
+    ensure_company_billing_columns(target_engine)
 
 
 ensure_database_schema(engine)

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.database.models import Company, Customer, Payment, Reminder, SurveyOptOut
 from app.integrations.whatsapp import get_active_whatsapp_client
 from app.integrations.whatsapp.templates import normalize_whatsapp_phone
+from app.services.billing import subscription_of
 from app.services.connections import has_whatsapp, whatsapp_client_for
 from app.services.reminder_service import AUTO_SENDING, send_approved_reminders
 from app.workspaces.service import write_audit
@@ -177,7 +178,11 @@ def run_auto_reminders(
     if not FIRST_HOUR <= now.hour < END_HOUR:
         return totals
     with session_factory() as db:
-        chosen = [(company.id, setting_of(company)) for company in db.query(Company).all()]
+        chosen = [
+            (company.id, setting_of(company))
+            for company in db.query(Company).all()
+            if not subscription_of(company)["blocked"]
+        ]
         chosen = [(company_id, setting) for company_id, setting in chosen if setting["enabled"]]
     for company_id, setting in chosen:
         try:

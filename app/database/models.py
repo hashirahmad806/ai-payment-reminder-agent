@@ -40,6 +40,10 @@ class Company(Base):
     currency: Mapped[str | None] = mapped_column(String(10), nullable=True, default="PKR")
     onboarding_complete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Kept out of settings, which the company's own admins can write.
+    monthly_fee: Mapped[float | None] = mapped_column(Float, nullable=True)
+    paid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     memberships: Mapped[list["CompanyMembership"]] = relationship(back_populates="company", cascade="all, delete-orphan")

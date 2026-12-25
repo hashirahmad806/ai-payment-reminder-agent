@@ -109,6 +109,32 @@ export interface InvitationResponse {
   expires_at: string
 }
 
+export interface PendingInvitation {
+  id: string
+  email: string
+  role: WorkspaceRole
+  created_at: string
+  expires_at: string
+  expired: boolean
+}
+
+export interface Subscription {
+  state: 'no_end_date' | 'active' | 'past_due' | 'unpaid' | 'paused'
+  blocked: boolean
+  monthly_fee: number | null
+  paid_until: string | null
+  stops_on: string | null
+}
+
+export interface ClientCompany extends Subscription {
+  id: string
+  name: string
+  owner_email: string | null
+  people: number
+  borrowers: number
+  joined_at: string
+}
+
 export interface AuditEvent {
   id: string
   actor_email: string
@@ -357,6 +383,8 @@ export interface AutoReminderSetting {
 export interface CompanyConnections {
   can_change: boolean
   auto_reminders?: AutoReminderSetting
+  /** Null for the website owner's own companies, which are not billed. */
+  subscription?: Subscription | null
   can_store_keys: boolean
   storage_warning: boolean
   ai_providers: { key: string; label: string; model: string }[]

@@ -1,10 +1,12 @@
 ﻿"""Workspace/auth API router factory."""
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.agent_api import build_agent_router
@@ -55,6 +57,8 @@ from app.importing.files import MAX_FILE_BYTES, ImportProblem, read_spreadsheet
 from app.importing.photo import PhotoLimit, PhotoUnavailable, photo_type, read_photo
 from app.importing.service import check_rows, save_rows
 from app.services.auto_reminders import SETTING as AUTO_SETTING, clean_setting, setting_of
+from app.services.billing import list_clients, record_payment, update_client
+from app.services.team import cancel_invitation, list_invitations, remove_member
 from app.services.connections import ConnectionProblem, ai_settings_for, has_whatsapp, whatsapp_client_for
 from app.settings_api import build_settings_router
 from app.schemas.reminder import ReminderDispatchSummary
@@ -104,6 +108,12 @@ from app.workspaces.service import (
 )
 
 
+class ClientChange(BaseModel):
+    monthly_fee: float | None = Field(default=None, ge=0, le=1_000_000_000)
+    paid_until: date | None = None
+    paused: bool | None = None
+
+
 def build_workspace_router(
     *,
     has_server_key: Callable[..., bool],
@@ -147,6 +157,27 @@ def build_workspace_router(
         db: Session = Depends(get_db),
     ) -> dict[str, Any]:
         return {"link": cancel_link(db, link_id)}
+
+    @router.get("/platform/clients", tags=["Website owner"])
+    def platform_clients(_owner=Depends(require_platform_owner), db: Session = Depends(get_db)) -> dict[str, Any]:
+        return {"clients": list_clients(db)}
+
+    @router.patch("/platform/clients/{client_id}", tags=["Website owner"])
+    def platform_update_client(
+        client_id: str,
+        payload: ClientChange,
+        owner=Depends(require_platform_owner),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        return {"client": update_client(db, owner, client_id, payload.model_dump(exclude_unset=True))}
+
+    @router.post("/platform/clients/{client_id}/payments", tags=["Website owner"])
+    def platform_record_payment(
+        client_id: str,
+        owner=Depends(require_platform_owner),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        return {"client": record_payment(db, owner, client_id)}
 
     # A POST keeps the code out of addresses, browser history and server logs.
     @router.post("/auth/activation", tags=["Auth"])
@@ -275,6 +306,31 @@ def build_workspace_router(
     def get_members(ctx: WorkspaceContext = Depends(get_workspace_context), db: Session = Depends(get_db)) -> dict[str, Any]:
         require_admin(ctx)
         return {"members": list_members(db, ctx.company.id)}
+
+    @router.get("/workspaces/{company_id}/invitations", tags=["Workspaces"])
+    def get_invitations(ctx: WorkspaceContext = Depends(get_workspace_context), db: Session = Depends(get_db)) -> dict[str, Any]:
+        require_admin(ctx)
+        return {"invitations": list_invitations(db, ctx.company.id)}
+
+    @router.delete("/workspaces/{company_id}/invitations/{invitation_id}", tags=["Workspaces"])
+    def delete_invitation(
+        invitation_id: str,
+        ctx: WorkspaceContext = Depends(get_workspace_context),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        require_admin(ctx)
+        cancel_invitation(db, ctx.company.id, ctx.user, ctx.role, invitation_id)
+        return {"cancelled": True}
+
+    @router.delete("/workspaces/{company_id}/members/{user_id}", tags=["Workspaces"])
+    def delete_member(
+        user_id: str,
+        ctx: WorkspaceContext = Depends(get_workspace_context),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        require_admin(ctx)
+        remove_member(db, ctx.company.id, ctx.user, ctx.role, user_id)
+        return {"removed": True}
 
     @router.post("/workspaces/{company_id}/invitations", tags=["Workspaces"])
     def invite_member(
