@@ -3,6 +3,8 @@ import type { ConnectionSettings } from '../types/api'
 import type {
   ActivationDetails,
   ActivationLink,
+  ClientCompany,
+  PendingInvitation,
   AuditEvent,
   ImportedRow,
   ImportReadResult,
@@ -236,6 +238,27 @@ export const workspaceApi = {
     )
   },
 
+  listClients(config: WorkspaceApiConfig): Promise<{ clients: ClientCompany[] }> {
+    return workspaceRequest<{ clients: ClientCompany[] }>(config, '/platform/clients')
+  },
+
+  updateClient(
+    config: WorkspaceApiConfig,
+    companyId: string,
+    changes: { monthly_fee?: number | null; paid_until?: string | null; paused?: boolean },
+  ): Promise<{ client: ClientCompany }> {
+    return workspaceRequest<{ client: ClientCompany }>(config, `/platform/clients/${encodeURIComponent(companyId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    })
+  },
+
+  recordPayment(config: WorkspaceApiConfig, companyId: string): Promise<{ client: ClientCompany }> {
+    return workspaceRequest<{ client: ClientCompany }>(config, `/platform/clients/${encodeURIComponent(companyId)}/payments`, {
+      method: 'POST',
+    })
+  },
+
   login(
     config: WorkspaceApiConfig,
     payload: { email: string; password: string },
@@ -325,6 +348,18 @@ export const workspaceApi = {
       url(companyId, '/members'),
     )
     return { members: asArray(response.members ?? response) }
+  },
+
+  listInvitations(config: WorkspaceApiConfig, companyId: string): Promise<{ invitations: PendingInvitation[] }> {
+    return workspaceRequest<{ invitations: PendingInvitation[] }>(config, url(companyId, '/invitations'))
+  },
+
+  cancelInvitation(config: WorkspaceApiConfig, companyId: string, invitationId: string): Promise<unknown> {
+    return workspaceRequest(config, url(companyId, `/invitations/${encodeURIComponent(invitationId)}`), { method: 'DELETE' })
+  },
+
+  removeMember(config: WorkspaceApiConfig, companyId: string, userId: string): Promise<unknown> {
+    return workspaceRequest(config, url(companyId, `/members/${encodeURIComponent(userId)}`), { method: 'DELETE' })
   },
 
   createInvitation(

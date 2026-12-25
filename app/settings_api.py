@@ -13,6 +13,7 @@ from app.identity.access import is_platform_owner, uses_platform_whatsapp
 from app.workspaces.dependencies import WorkspaceContext, get_db, get_workspace_context, require_admin, require_read
 from app.services import connections
 from app.services.auto_reminders import setting_of
+from app.services.billing import subscription_of
 from app.services.connections import AI_PROVIDERS, ConnectionProblem
 from app.workspaces.service import write_audit
 
@@ -61,6 +62,8 @@ def build_settings_router() -> APIRouter:
         return {
             "can_change": may_change,
             "auto_reminders": setting_of(ctx.company),
+            # The owner's own companies are not billed.
+            "subscription": None if uses_platform_whatsapp(db, ctx.company.id) else subscription_of(ctx.company),
             "can_store_keys": connections.can_store_keys(),
             "storage_warning": may_change and is_platform_owner(ctx.user) and _storage_is_temporary(),
             "ai_providers": [{"key": key, "label": item["label"], "model": item["model"]} for key, item in AI_PROVIDERS.items()],

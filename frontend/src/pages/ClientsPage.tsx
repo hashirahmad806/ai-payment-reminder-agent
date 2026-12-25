@@ -1,5 +1,6 @@
 import { Copy, LinkSimple, UsersThree } from '@phosphor-icons/react'
 import { useCallback, useState, type FormEvent } from 'react'
+import { ClientCompanies } from '../components/workspace/ClientCompanies'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { PageHeader, WorkspaceEmptyState, WorkspaceErrorState, WorkspaceSkeletonRows } from '../components/workspace/WorkspaceStates'
@@ -113,6 +114,7 @@ function ClientsView() {
           )}
         </Card>
       </div>
+      <ClientCompanies />
     </>
   )
 }

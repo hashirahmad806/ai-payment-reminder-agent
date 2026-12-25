@@ -14,6 +14,7 @@ from app.agent.llm import create_llm
 from app.config.settings import get_llm_settings
 from app.services.connections import ConnectionProblem, ai_settings_for
 from app.database.models import AgentConversation, AgentMessage
+from app.services.billing import require_paid
 from app.workspaces.dependencies import WorkspaceContext, get_db, get_workspace_context, require_read
 
 MAX_LISTED = 50
@@ -72,6 +73,7 @@ def build_agent_router(session_factory: Callable[[], Session]) -> APIRouter:
     @router.post("/chat")
     def chat(payload: AgentQuestion, ctx: WorkspaceContext = Depends(get_workspace_context), db: Session = Depends(get_db)) -> StreamingResponse:
         require_read(ctx)
+        require_paid(ctx.company)
         question = payload.question.strip()
         if not question:
             raise HTTPException(status_code=400, detail="Type a question first.")

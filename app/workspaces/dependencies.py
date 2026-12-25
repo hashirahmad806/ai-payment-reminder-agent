@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.database.connection import SessionLocal
 from app.database.models import Company, CompanyMembership, User
 from app.identity.service import get_session_user
+from app.services.billing import require_paid
 
 ROLE_RANK = {"viewer": 1, "operator": 2, "admin": 3, "owner": 4}
 
@@ -90,6 +91,7 @@ def require_read(ctx: WorkspaceContext) -> WorkspaceContext:
 
 def require_write(ctx: WorkspaceContext) -> WorkspaceContext:
     require_role(ctx, "operator")
+    require_paid(ctx.company)
     return ctx
 
 
